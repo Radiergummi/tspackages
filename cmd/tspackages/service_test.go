@@ -95,3 +95,19 @@ func TestProxiedRefusesConnectionsWithoutACaller(t *testing.T) {
 	default:
 	}
 }
+
+// Requests through the Service arrived over TLS that tsnet terminated, so
+// handlers must see them as TLS: they build client URLs with https from it.
+func TestTerminatedTLSMarksRequests(t *testing.T) {
+	seen := make(chan *http.Request, 1)
+	addr := serveProxied(t, terminatedTLS("registry.example.ts.net", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r
+	})))
+	if got := request(t, addr, header(proxyproto.PROXY, "100.64.0.5:41641")); got != "HTTP/1.1 200 OK" {
+		t.Fatalf("response %q", got)
+	}
+	r := <-seen
+	if r.TLS == nil || !r.TLS.HandshakeComplete || r.TLS.ServerName != "registry.example.ts.net" {
+		t.Fatalf("r.TLS = %+v, want the Service's terminated TLS", r.TLS)
+	}
+}

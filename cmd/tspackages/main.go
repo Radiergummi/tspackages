@@ -97,6 +97,9 @@ func run(parent context.Context, configPath string, log *slog.Logger, node func(
 	go func() { defer close(loopsDone); start(ctx) }()
 	defer func() { stop(); <-loopsDone }()
 
+	if cfg.Tailscale.Service != "" {
+		handler = terminatedTLS(name, handler)
+	}
 	// No WriteTimeout: artifact downloads can be large.
 	hs := &http.Server{
 		Handler:           handler,
