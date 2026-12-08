@@ -154,6 +154,34 @@ There is no local health port: tspackages listens only on the tailnet, on
 443. A container health check from the host can't reach it; probe it from
 the tailnet as [Monitoring](#monitoring) describes.
 
+## Serving a Tailscale service
+
+With `tailscale.service` set (README, "Serving a Tailscale Service"), the
+node only hosts the Service, and clients use the Service's name. The tailnet
+policy needs:
+
+- **The Service**, `svc:<name>`, with the port `tcp:443`, defined in the
+  admin console or through the API.
+- **Approval:** `"autoApprovers": {"services": {"svc:<name>": ["tag:<host>"]}}`,
+  so each new node of the host tag serves it without someone approving it.
+- **Grants:** network access to the Service, and the capability on the host
+  tag. tspackages reads capabilities from WhoIs on its own node, which
+  reports what grants with that node as the destination carry:
+
+  ```hujson
+  {"src": ["group:dev"], "dst": ["svc:registry"], "ip": ["tcp:443"]},
+  {"src": ["group:dev"], "dst": ["tag:registry"], "ip": ["tcp:443"],
+   "app": {"github.com/radiergummi/tspackages": [{"read": ["*"]}]}},
+  ```
+
+The node can be ephemeral: with an OAuth client secret, append
+`?ephemeral=true&preauthorized=true`. A node that left without logging out
+stays listed until the control server removes it; with a Service that only
+costs a name suffix (`registry-host-1`), because clients never use the node's
+name. A new node starts with empty git mirrors and an empty cache: the first
+requests are slower, and the state store keeps everything that can't be
+rebuilt.
+
 ## What to back up
 
 | Data | Where | Back up? | If lost |

@@ -65,6 +65,8 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/relay` — one upstream fetch per artifact, streamed to every
   waiting client from a temp file, cached only after its digest matched.
 - `internal/flight` — per-key single-flight shared by the ecosystems.
+- `internal/githubapp` — GitHub App installation tokens: the RS256 app
+  JWT, minting through `upstream`, caching until near expiry.
 - `internal/lru` — in-memory cache bounded by total value size (rendered
   npm packuments, Maven metadata).
 - `internal/ecosystem/composer` — names, Composer version parsing (port of
@@ -97,7 +99,11 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 ## Invariants — do not break
 
 - Tailscale is the only authentication. No tokens, no dev mode that skips
-  WhoIs. Default deny: no matching capability means 403.
+  WhoIs. Default deny: no matching capability means 403. Behind
+  `tailscale.service`, the caller's address comes only from the PROXY
+  header tsnet's own Service listener sends (required; LOCAL refused),
+  never from an HTTP header, and WhoIs still runs on it against the
+  registry's node.
 - Resolution: a name claimed by a source is consulted only on claiming
   sources, in order; only a definite `resolve.ErrNotFound` moves to the next
   one; any other error is a 502/504. At most one unclaimed source per
@@ -113,6 +119,10 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   trailing or doubled `-`, matched against the PEP 503 normalised name.
 - URLs returned to clients point at tspackages and are opaque routes, never
   encoded upstream URLs.
+- GitHub App tokens: a git source's are narrowed to its own repositories
+  with `contents: read`; a `download_credentials` one is only for
+  `api.github.com` and minted with `metadata: read` only, so upstream
+  metadata can't steer it to a private repository.
 - Upstream artifact bytes are verified against the declared hash before
   caching: the relay streams to clients while it hashes, commits to the
   cache only on a match, and breaks the client transfer on a mismatch. Whatever the declared hash, a dist whose sha256 differs from the
