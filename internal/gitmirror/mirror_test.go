@@ -602,6 +602,42 @@ func TestArchiveTar(t *testing.T) {
 
 // Repository paths are literal: glob characters and ":" magic in a directory
 // name select only that directory.
+// The service user's attributes file must not change archive bytes: git
+// reads $XDG_CONFIG_HOME/git/attributes even with GIT_CONFIG_GLOBAL set.
+func TestArchivesIgnoreUserAttributes(t *testing.T) {
+	src := makeRepo(t)
+	write(t, src, "src/b.php", "a\nb\n")
+	testutil.Git(t, src, "add", ".")
+	testutil.Git(t, src, "commit", "-q", "-m", "two")
+	commit := testutil.Git(t, src, "rev-parse", "HEAD")
+	m := newMirror(t, src)
+	ctx := context.Background()
+	archives := func() (zipped, tarred []byte) {
+		t.Helper()
+		var z, tr bytes.Buffer
+		if err := m.ArchiveZip(ctx, commit, &z); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ArchiveTar(ctx, commit, []string{"src"}, &tr); err != nil {
+			t.Fatal(err)
+		}
+		return z.Bytes(), tr.Bytes()
+	}
+	wantZip, wantTar := archives()
+
+	home := t.TempDir()
+	write(t, home, ".config/git/attributes", "*.php eol=crlf\n")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	gotZip, gotTar := archives()
+	if !bytes.Equal(gotZip, wantZip) {
+		t.Error("ArchiveZip bytes depend on the user's attributes file")
+	}
+	if !bytes.Equal(gotTar, wantTar) {
+		t.Error("ArchiveTar bytes depend on the user's attributes file")
+	}
+}
+
 func TestPathsAreLiteral(t *testing.T) {
 	src := makeRepo(t)
 	write(t, src, "pkg[ab]/x.py", "x")

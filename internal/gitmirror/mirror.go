@@ -619,6 +619,9 @@ func (m *Mirror) gitEnv(ctx context.Context, gitDir string, env []string, stdin 
 		"-c", "http.lowSpeedLimit=1000",
 		"-c", "http.lowSpeedTime=60",
 		"-c", "core.hooksPath=/dev/null",
+		// With GIT_ATTR_NOSYSTEM, only the repository's own attributes
+		// apply, so archive bytes don't depend on the host.
+		"-c", "core.attributesFile=/dev/null",
 		"-c", "credential.helper=",
 		"-c", "gc.auto=0",
 		"-c", "maintenance.auto=false",
@@ -686,6 +689,7 @@ func (m *Mirror) env() []string {
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_LITERAL_PATHSPECS=1", // repository paths carry no ":" magic or globs
 		"LC_ALL=C",
 		"LANGUAGE=",
