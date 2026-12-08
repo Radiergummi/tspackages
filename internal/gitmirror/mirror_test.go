@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -394,6 +395,68 @@ func TestStaleLocksRemovedAfterFailedFetch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(m.dir, "refs/heads/main.lock")); !os.IsNotExist(err) {
 		t.Errorf("lock remains: %v", err)
+	}
+}
+
+type rotating struct{ n int }
+
+func (r *rotating) Token(context.Context) (string, error) {
+	r.n++
+	return fmt.Sprintf("ghs-tok-%d", r.n), nil
+}
+
+// With a token source, each network command authenticates with the source's
+// current token, errors redact whichever token was used, and the mirror stays
+// in one directory while the tokens change.
+func TestTokenSourceRotates(t *testing.T) {
+	bin := t.TempDir()
+	rec := filepath.Join(t.TempDir(), "rec")
+	// Local commands succeed; the first that reaches the remote records its
+	// credential and fails, echoing it.
+	script := "#!/bin/sh\ncase \" $* \" in *\" fetch \"*|*\" ls-remote \"*)\n" +
+		"  env | grep '^GIT_CONFIG_VALUE_0=' >> " + rec + "\n  echo \"fatal: $GIT_CONFIG_VALUE_0\" >&2\n  exit 1;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	base := t.TempDir()
+	src := &rotating{}
+	m, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src, TokenSourceID: "github-app:42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		err := m.Sync(context.Background())
+		if err == nil {
+			t.Fatal("fake git exits 1; want error")
+		}
+		basic := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("x-access-token:ghs-tok-%d", i)))
+		if strings.Contains(err.Error(), basic) || strings.Contains(err.Error(), "ghs-tok-") {
+			t.Errorf("sync %d: token leaked in error: %v", i, err)
+		}
+		b, _ := os.ReadFile(rec)
+		if !strings.Contains(string(b), "Authorization: Basic "+basic) {
+			t.Errorf("sync %d: git did not get the current token; env:\n%s", i, b)
+		}
+	}
+
+	again, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: &rotating{}, TokenSourceID: "github-app:42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: &rotating{}, TokenSourceID: "github-app:43"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.dir != m.dir || other.dir == m.dir {
+		t.Error("mirror dir does not follow the token source's identity")
+	}
+	if _, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src}); err == nil {
+		t.Error("a token source without an ID was accepted")
+	}
+	if _, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src, TokenSourceID: "x", Token: "t"}); err == nil {
+		t.Error("a token source with a static token was accepted")
 	}
 }
 

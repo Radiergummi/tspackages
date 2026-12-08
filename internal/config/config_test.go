@@ -161,6 +161,41 @@ func TestValidateErrors(t *testing.T) {
 		{"service with an invalid label", strings.Replace(base, "state_dir: /ts", "state_dir: /ts\n  service: svc:Reg_istry", 1), `tailscale.service "svc:Reg_istry" must be svc:<name>`},
 		{"registry url host not in fetch_hosts", ecoc(`      - {name: r, type: registry, url: "https://a", fetch_hosts: [b]}
 `), `url host "a" is not in fetch_hosts`},
+		{"git github_app without the app", ecoc(`      - {name: g, type: git, claims: ["a/*"], remotes: ["https://github.com/a/b.git"], github_app: true}
+`), "github_app: true needs the top-level github_app"},
+		{"git github_app with a token", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - {name: g, type: git, claims: ["a/*"], remotes: ["https://github.com/a/b.git"], github_app: true, token: t}
+`), "github_app excludes token and ssh_key"},
+		{"git github_app with a non-GitHub remote", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - {name: g, type: git, claims: ["a/*"], remotes: ["https://gitlab.com/a/b.git"], github_app: true}
+`), `github_app: remote "https://gitlab.com/a/b.git" is not https://github.com/<owner>/<repository>`},
+		{"git github_app across owners", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - {name: g, type: git, claims: ["a/*"], remotes: ["https://github.com/a/b.git", "https://github.com/c/d.git"], github_app: true}
+`), "github_app: remotes of more than one owner"},
+		{"github_app on a registry source", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - {name: r, type: registry, url: "https://a", fetch_hosts: [a], github_app: true}
+`), "github_app: true is only for git sources"},
+		{"app credential for another host", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - name: r
+        type: registry
+        url: https://a
+        fetch_hosts: [a, codeload.github.com]
+        download_credentials: {codeload.github.com: {github_app: true}}
+`), `download_credentials host "codeload.github.com": github_app is only for api.github.com`},
+		{"app credential with a bearer", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - name: r
+        type: registry
+        url: https://a
+        fetch_hosts: [a, api.github.com]
+        download_credentials: {api.github.com: {github_app: true, bearer: x}}
+`), `download_credentials host "api.github.com": github_app excludes bearer, username and password`},
+		{"app credential without the app", ecoc(`      - name: r
+        type: registry
+        url: https://a
+        fetch_hosts: [a, api.github.com]
+        download_credentials: {api.github.com: {github_app: true}}
+`), "github_app: true needs the top-level github_app"},
+		{"app as the registry credential", "github_app: {client_id: c, installation_id: 1, private_key: k}\n" + ecoc(`      - name: r
+        type: registry
+        url: https://api.github.com
+        fetch_hosts: [api.github.com]
+        credentials: {github_app: true}
+`), "credentials: github_app is only for download_credentials"},
+		{"incomplete app", "github_app: {client_id: c}\n" + base, "github_app: client_id, installation_id and private_key are required"},
 		{"credentials host also in download_credentials", ecoc(`      - name: r
         type: registry
         url: https://a
@@ -657,5 +692,43 @@ func TestServiceLoads(t *testing.T) {
 	}
 	if c.Tailscale.Service != "svc:package-registry" {
 		t.Fatalf("Service = %q", c.Tailscale.Service)
+	}
+}
+
+func TestGitHubAppLoads(t *testing.T) {
+	body := "github_app: {client_id: Iv1.c, installation_id: 42, private_key: k}\n" + strings.Split(base, "ecosystems:")[0] + `ecosystems:
+  composer:
+    sources:
+      - {name: g, type: git, claims: ["a/b"], remotes: ["https://github.com/a/b.git"], github_app: true}
+      - name: packagist
+        type: registry
+        url: https://repo.packagist.org
+        fetch_hosts: [repo.packagist.org, api.github.com]
+        download_credentials: {api.github.com: {github_app: true}}
+`
+	c, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.GitHubApp == nil || c.GitHubApp.InstallationID != 42 || !c.Ecosystems["composer"].Sources[0].GitHubApp ||
+		!c.Ecosystems["composer"].Sources[1].DownloadCredentials["api.github.com"].GitHubApp {
+		t.Fatalf("loaded %+v", c)
+	}
+}
+
+func TestGitHubRepository(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/matchory/schema.git": "matchory/schema",
+		"https://github.com/matchory/webhooks":   "matchory/webhooks",
+		"https://GitHub.com/Matchory/Schema.git": "Matchory/Schema",
+		"https://gitlab.com/matchory/schema.git": "",
+		"git@github.com:matchory/schema.git":     "",
+		"https://github.com/matchory":            "",
+		"https://github.com/a/b/c.git":           "",
+		"https://x@github.com/a/b.git":           "",
+	} {
+		if got := GitHubRepository(in); got != want {
+			t.Errorf("GitHubRepository(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
