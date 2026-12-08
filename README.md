@@ -91,7 +91,7 @@ the first claiming source.
 
 | Type | Keys | Does |
 |------|------|------|
-| `git` | `remotes`, `branches`, `ssh_key`, `known_hosts`, `token`, `poll_interval` | Tags become versions, allowlisted branches become `dev-*`. Dist zips are built with `git archive` and kept. Package names come from each repo's `composer.json`. |
+| `git` | `remotes`, `branches`, `ssh_key`, `known_hosts`, `token`, `github_app`, `poll_interval` | Tags become versions, allowlisted branches become `dev-*`. Dist zips are built with `git archive` and kept. Package names come from each repo's `composer.json`. |
 | `storage` | `store`, `claims` | Hosts uploaded dist zips on the named store. |
 | `registry` | `url` (`https://` only), `fetch_hosts`, `credentials`, `download_credentials`, `metadata_ttl` | Pass-through to an upstream (Packagist). Dist URLs are rewritten to this server. |
 
@@ -120,7 +120,7 @@ under two spellings.
 
 | Type | Keys | Does |
 |------|------|------|
-| `git` | `remotes`, `tags`, `ssh_key`, `known_hosts`, `token`, `poll_interval` | Each tag is a release point: every package found at the tagged commit is released at the version its `pyproject.toml` declares, as an sdist tspackages generates (no build runs on the server). |
+| `git` | `remotes`, `tags`, `ssh_key`, `known_hosts`, `token`, `github_app`, `poll_interval` | Each tag is a release point: every package found at the tagged commit is released at the version its `pyproject.toml` declares, as an sdist tspackages generates (no build runs on the server). |
 | `storage` | `store`, `claims` | Hosts wheels and sdists uploaded with `twine` or `uv publish`. |
 | `registry` | `url` (`https://`, ending in `/simple/`), `fetch_hosts`, `credentials`, `download_credentials`, `metadata_ttl` | Pass-through to a JSON simple API index (`pypi.org`). |
 
@@ -237,6 +237,68 @@ pseudo-version the go command computes. Branch names containing `/`,
 non-semver tag names and `HEAD` can't be queried; they answer `404`.
 Refused modules and the size limits are in
 [docs/operations.md](docs/operations.md#go).
+
+## App installation tokens
+
+Instead of a token, git sources and downloads from `api.github.com` can use
+a GitHub App's installation tokens, which tspackages mints and renews
+itself (they last an hour):
+
+```yaml
+github_app:
+  client_id: Iv23li...                       # or the numeric App ID
+  installation_id: 12345678
+  private_key: ${file:/run/secrets/github_app_private_key}
+ecosystems:
+  composer:
+    sources:
+      - name: private
+        type: git
+        claims: ["acme/sdk"]
+        remotes: [https://github.com/acme/sdk.git]
+        github_app: true
+      - name: packagist
+        type: registry
+        url: https://repo.packagist.org
+        fetch_hosts: [repo.packagist.org, api.github.com, codeload.github.com]
+        download_credentials:
+          api.github.com: {github_app: true}
+```
+
+- A `git` source with `github_app: true` fetches with tokens narrowed to its
+  own repositories and `contents: read`. Its remotes must be
+  `https://github.com/<owner>/<repository>`, all of one owner (the
+  installation's account), and it takes no `token` or `ssh_key`.
+- `api.github.com: {github_app: true}` in `download_credentials` sends tokens
+  that may read `metadata` only: public repositories at the App's rate limit,
+  never a private one, whatever URL the upstream's metadata names. It is only
+  allowed for `api.github.com`.
+- The App needs `Contents: read` (and the `Metadata: read` every App has),
+  installed on the repositories the git sources name.
+
+## Serving a Tailscale service
+
+With `tailscale.service`, tspackages serves a
+[Tailscale Service](https://tailscale.com/kb/1552/tailscale-services)
+instead of its node's own name:
+
+```yaml
+tailscale:
+  hostname: registry-host        # not the Service's name: MagicDNS would resolve the node for it
+  state_dir: /var/lib/tspackages/tailscale
+  tags: [tag:registry]           # a Service host must be a tagged node
+  service: svc:registry          # clients use https://registry.<tailnet>.ts.net
+```
+
+Clients reach the Service's address whichever node hosts it, so the node can
+be ephemeral and move between hosts (with an OAuth client secret,
+`?ephemeral=true`); only the git mirrors and the cache are lost with it.
+tsnet terminates TLS for the Service's name and opens each connection with a
+PROXY protocol header naming the caller, and tspackages runs its WhoIs lookup
+on that address against its own node, as without a Service. A connection
+without a header naming a caller isn't served. The tailnet policy must define
+the Service with `tcp:443` and approve the node's tag as its host; see
+[docs/operations.md](docs/operations.md#serving-a-tailscale-service).
 
 ## Client setup
 
