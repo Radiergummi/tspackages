@@ -156,6 +156,9 @@ func TestValidateErrors(t *testing.T) {
 		{"s3 key without secret", strings.Replace(base, `, secret_access_key: "SECRET"`, "", 1), "storage.stores.main: access_key_id and secret_access_key must be set together"},
 		{"s3 secret without key", strings.Replace(base, "access_key_id: k, ", "", 1), "storage.stores.main: access_key_id and secret_access_key must be set together"},
 		{"no state_dir", strings.Replace(base, "state_dir: /ts", "hostname: r", 1), "tailscale.state_dir is required"},
+		{"service without svc: prefix", strings.Replace(base, "state_dir: /ts", "state_dir: /ts\n  service: registry", 1), `tailscale.service "registry" must be svc:<name>`},
+		{"service named like the node", strings.Replace(base, "state_dir: /ts", "state_dir: /ts\n  hostname: registry\n  service: svc:registry", 1), `tailscale.service "svc:registry" must not have the node's name`},
+		{"service with an invalid label", strings.Replace(base, "state_dir: /ts", "state_dir: /ts\n  service: svc:Reg_istry", 1), `tailscale.service "svc:Reg_istry" must be svc:<name>`},
 		{"registry url host not in fetch_hosts", ecoc(`      - {name: r, type: registry, url: "https://a", fetch_hosts: [b]}
 `), `url host "a" is not in fetch_hosts`},
 		{"credentials host also in download_credentials", ecoc(`      - name: r
@@ -644,5 +647,15 @@ func TestUnsupportedEcosystem(t *testing.T) {
 	body := strings.Replace(pypiConfig("      - {name: r, type: registry, url: 'https://x/simple/', fetch_hosts: [x]}\n"), "pypi:", "npm:", 1)
 	if _, err := Load(writeConfig(t, body)); err == nil || !strings.Contains(err.Error(), `ecosystem "npm" is not supported yet`) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestServiceLoads(t *testing.T) {
+	c, err := Load(writeConfig(t, strings.Replace(base, "state_dir: /ts", "state_dir: /ts\n  service: svc:package-registry", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Tailscale.Service != "svc:package-registry" {
+		t.Fatalf("Service = %q", c.Tailscale.Service)
 	}
 }

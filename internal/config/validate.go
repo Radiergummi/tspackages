@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"tailscale.com/tailcfg"
 )
 
 // ValidateOptions loosen validation for tests. Configuration never sets them.
@@ -30,6 +32,14 @@ func ValidateWith(c *Config, opts ValidateOptions) error {
 
 	if c.Tailscale.StateDir == "" {
 		add("tailscale.state_dir is required") // it holds the node and TLS keys
+	}
+	if s := c.Tailscale.Service; s != "" {
+		if tailcfg.ServiceName(s).Validate() != nil {
+			add("tailscale.service %q must be svc:<name>, the name a lowercase DNS label", s)
+		} else if strings.EqualFold(tailcfg.ServiceName(s).WithoutPrefix(), c.Tailscale.Hostname) {
+			// MagicDNS would resolve the node for the Service's name.
+			add("tailscale.service %q must not have the node's name (tailscale.hostname)", s)
+		}
 	}
 	errs = append(errs, validateStores(&c.Storage)...)
 	errs = append(errs, validateStateDir(c)...)

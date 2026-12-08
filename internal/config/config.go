@@ -35,6 +35,9 @@ type Tailscale struct {
 	StateDir   string   `yaml:"state_dir"`
 	Capability string   `yaml:"capability"`
 	Tags       []string `yaml:"tags"`
+	// Service, if set, is the Tailscale Service (svc:<name>) to serve on
+	// instead of the node's own name.
+	Service string `yaml:"service"`
 }
 
 type StoreConfig struct {
