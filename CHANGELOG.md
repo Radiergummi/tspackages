@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - A Go module proxy at `/go/` (the `GOPROXY` protocol) with a checksum
@@ -153,5 +155,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Radiergummi/tspackages/releases/tag/v0.1.0
