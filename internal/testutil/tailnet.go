@@ -4,13 +4,20 @@ package testutil
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"tailscale.com/ipn"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tailcfg/nodecap"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -57,4 +64,63 @@ func StartNode(ctx context.Context, t *testing.T, control *testcontrol.Server, h
 		t.Fatal(err)
 	}
 	return s
+}
+
+// HostService lets host serve the Tailscale Service name (svc:<name>) at the
+// address vip, and clients reach it by name, as tsnet's own tests set it up
+// through control: the service-host node capability, a route for vip, a tag
+// on host, clients accepting routes, and a DNS record for the Service. It
+// returns once host sees its tag and capability, so ListenService may run.
+// It returns errors rather than failing the test, so it may run on any
+// goroutine.
+func HostService(ctx context.Context, control *testcontrol.Server, host *tsnet.Server, name, vip string, clients ...*tsnet.Server) error {
+	lc, err := host.LocalClient()
+	if err != nil {
+		return err
+	}
+	st, err := lc.StatusWithoutPeers(ctx)
+	if err != nil {
+		return err
+	}
+	nodeKey := st.Self.PublicKey
+	svc := tailcfg.ServiceName(name)
+	ips, err := json.Marshal(tailcfg.ServiceIPMappings{svc: {netip.MustParseAddr(vip)}})
+	if err != nil {
+		return err
+	}
+	caps := maps.Clone(st.Self.CapMap)
+	if caps == nil {
+		caps = tailcfg.NodeCapMap{}
+	}
+	caps[nodecap.ServiceHost] = []tailcfg.RawMessage{tailcfg.RawMessage(ips)}
+	control.SetNodeCapMap(nodeKey, caps)
+	control.SetSubnetRoutes(nodeKey, []netip.Prefix{netip.MustParsePrefix(vip + "/32")})
+	n := control.Node(nodeKey)
+	n.Tags = append(n.Tags, "tag:registry")
+	control.UpdateNode(n)
+	for _, c := range clients {
+		clc, err := c.LocalClient()
+		if err != nil {
+			return err
+		}
+		if _, err := clc.EditPrefs(ctx, &ipn.MaskedPrefs{RouteAllSet: true, RouteAll: true}); err != nil {
+			return err
+		}
+	}
+	control.AddDNSRecords(tailcfg.DNSRecord{Name: svc.WithoutPrefix() + "." + control.MagicDNSDomain, Value: vip})
+
+	for {
+		st, err := lc.StatusWithoutPeers(ctx)
+		if err != nil {
+			return err
+		}
+		if st.Self.Tags != nil && st.Self.Tags.Len() > 0 && st.Self.CapMap.Contains(nodecap.ServiceHost) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("host never saw its tag and service-host capability: %w", ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
