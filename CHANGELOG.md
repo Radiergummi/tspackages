@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-09
+
 ### Fixed
 
 - Behind `tailscale.service`, Composer dist URLs and PyPI file URLs use
@@ -178,7 +180,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Radiergummi/tspackages/releases/tag/v0.1.0
