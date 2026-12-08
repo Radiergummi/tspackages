@@ -44,7 +44,14 @@ tailnet. Read this before you deploy.
   remote URLs, and the status page shows a git remote only to callers allowed
   to read the package that remote declares.
 - tspackages must see the original connection, so it can't sit behind
-  Tailscale Serve or a reverse proxy.
+  Tailscale Serve or a reverse proxy. The one exception is its own Tailscale
+  Service (`tailscale.service`): tsnet serves it through a loopback listener
+  in the same process and opens each connection with a PROXY protocol header
+  naming the caller. tspackages takes the caller's address only from that
+  header, never from an HTTP header, and still runs WhoIs on it against its
+  own node; a connection without a header naming a caller is closed without
+  being served.
+  Grant the capability on the host node's tag, not only on the Service.
 
 ## Secrets and state
 
@@ -76,14 +83,22 @@ tailnet. Read this before you deploy.
   decides which URLs are fetched with them, so give them no scope beyond what
   anonymous access allows (they exist to lift rate limits). Credentials are
   attached only to requests to their exact host and never after a redirect.
+  `api.github.com: {github_app: true}` meets this by construction: its
+  installation tokens are minted with `metadata: read` only, so they can't
+  read a private repository's contents even where the App is installed.
+- **The GitHub App's private key** mints tokens for every repository the
+  installation reaches; keep it in a file (`${file:}`) readable by the service
+  user only. Tokens for a git source are narrowed to that source's
+  repositories with `contents: read`, and mint requests go through the same
+  allowlist and address checks as every upstream request.
 
 ## Git sources
 
 - Remotes must be **canonical URLs**: redirects aren't followed
   (`http.followRedirects=false`), so a moved repository must be updated in the
   config.
-- Remotes must not embed credentials; use `token` (HTTPS, passed through
-  `GIT_CONFIG_*`, never argv) or `ssh_key`. SSH remotes require `known_hosts`
+- Remotes must not embed credentials; use `token` or `github_app` (HTTPS,
+  passed through `GIT_CONFIG_*`, never argv) or `ssh_key`. SSH remotes require `known_hosts`
   and use `StrictHostKeyChecking=yes`; the system's known hosts file is
   ignored, so only the configured host keys count. Prompts, `file`, `ext` and
   other transports are disabled.

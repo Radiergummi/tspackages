@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"tailscale.com/tailcfg"
 )
 
 // ValidateOptions loosen validation for tests. Configuration never sets them.
@@ -31,6 +33,15 @@ func ValidateWith(c *Config, opts ValidateOptions) error {
 	if c.Tailscale.StateDir == "" {
 		add("tailscale.state_dir is required") // it holds the node and TLS keys
 	}
+	if s := c.Tailscale.Service; s != "" {
+		if tailcfg.ServiceName(s).Validate() != nil {
+			add("tailscale.service %q must be svc:<name>, the name a lowercase DNS label", s)
+		} else if strings.EqualFold(tailcfg.ServiceName(s).WithoutPrefix(), c.Tailscale.Hostname) {
+			// MagicDNS would resolve the node for the Service's name.
+			add("tailscale.service %q must not have the node's name (tailscale.hostname)", s)
+		}
+	}
+	errs = append(errs, validateGitHubApp(c)...)
 	errs = append(errs, validateStores(&c.Storage)...)
 	errs = append(errs, validateStateDir(c)...)
 	errs = append(errs, validateWorkDir(c)...)
@@ -274,6 +285,9 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 		if s.PollInterval < 0 {
 			add("poll_interval must not be negative")
 		}
+		if s.GitHubApp && s.Type != "git" {
+			add("github_app: true is only for git sources")
+		}
 		switch s.Type {
 		case "git", "storage", "registry":
 			if !slices.Contains(rules.types, s.Type) {
@@ -320,6 +334,21 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 			for host := range s.DownloadCredentials {
 				if !allowed[host] {
 					add("download_credentials host %q is not in fetch_hosts", host)
+				}
+			}
+			if s.Credentials != nil && s.Credentials.GitHubApp {
+				add("credentials: github_app is only for download_credentials")
+			}
+			for host, cr := range s.DownloadCredentials {
+				if !cr.GitHubApp {
+					continue
+				}
+				// Its tokens are GitHub's: sent anywhere else, they would leak.
+				if credHost(host) != "api.github.com" {
+					add("download_credentials host %q: github_app is only for api.github.com", host)
+				}
+				if cr.Bearer != "" || cr.Username != "" || cr.Password != "" {
+					add("download_credentials host %q: github_app excludes bearer, username and password", host)
 				}
 			}
 		case "git": // checked by the ecosystem's source hook
@@ -498,4 +527,28 @@ func validateTags(s Source, add func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// validateGitHubApp checks the github_app block and that every github_app:
+// true has one to use.
+func validateGitHubApp(c *Config) []error {
+	var errs []error
+	if a := c.GitHubApp; a != nil && (a.ClientID == "" || a.InstallationID <= 0 || a.PrivateKey == "") {
+		errs = append(errs, errors.New("github_app: client_id, installation_id and private_key are required"))
+	}
+	if c.GitHubApp != nil {
+		return errs
+	}
+	for _, eco := range slices.Sorted(maps.Keys(c.Ecosystems)) {
+		for _, s := range c.Ecosystems[eco].Sources {
+			uses := s.GitHubApp
+			for _, cr := range s.DownloadCredentials {
+				uses = uses || cr.GitHubApp
+			}
+			if uses {
+				errs = append(errs, fmt.Errorf("%s source %q: github_app: true needs the top-level github_app", eco, s.Name))
+			}
+		}
+	}
+	return errs
 }

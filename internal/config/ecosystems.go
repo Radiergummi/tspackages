@@ -147,6 +147,26 @@ func checkRemotes(s Source, remotes []string, opts ValidateOptions, add func(str
 	if ssh && s.KnownHosts == "" {
 		add("known_hosts is required for SSH remotes")
 	}
+	if !s.GitHubApp {
+		return
+	}
+	if s.Token != "" || s.SSHKey != "" {
+		add("github_app excludes token and ssh_key")
+	}
+	// An installation's tokens reach the repositories of its own account.
+	owners := map[string]bool{}
+	for _, r := range remotes {
+		repo := GitHubRepository(r)
+		if repo == "" {
+			add("github_app: remote %q is not https://github.com/<owner>/<repository>", r)
+			continue
+		}
+		owner, _, _ := strings.Cut(repo, "/")
+		owners[strings.ToLower(owner)] = true
+	}
+	if len(owners) > 1 {
+		add("github_app: remotes of more than one owner; an installation reaches one")
+	}
 }
 
 // goPublicHosts are the hosts whose claims must name an owner: a claim of a

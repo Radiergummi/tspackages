@@ -8,13 +8,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- A Go module proxy at `/go/` (the `GOPROXY` protocol) with a checksum
-  database proxy at `/go/sumdb/sum.golang.org/`. Sources: `git`, which
-  builds module zips from tagged versions and pseudo-versions of configured
-  modules, and `registry` for `proxy.golang.org` pass-through, verified
-  against sum.golang.org before caching. The status page lists the `go env`
-  settings (`GONOSUMDB` from the git sources), skipped, refused and moved
-  tags, and the checksum database's state.
 - An npm registry at `/npm/` for npm 11 and pnpm 12: packuments (full and
   abbreviated), tarballs, `npm publish`, `pnpm publish` and `npm dist-tag`.
   Sources: `storage`, whose version metadata comes from the `package.json`
@@ -46,10 +39,53 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `settings.xml`, `distributionManagement` and Gradle settings, and
   upstream release and timestamped files that changed.
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- Behind `tailscale.service`, Composer dist URLs and PyPI file URLs use
+  `https://`. tsnet terminates TLS before the Service's listener, so the
+  handlers took the requests for plain HTTP and handed out `http://` URLs
+  that nothing serves.
+
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- `tailscale.service` serves a Tailscale Service (`svc:<name>`) instead of
+  the node's own name. tsnet terminates TLS for the Service's name and opens
+  each connection with a PROXY protocol header naming the caller, on whose
+  address tspackages runs its WhoIs lookup as before. The node can then be
+  ephemeral and move between hosts. A Service named like its node is a
+  config error.
+- A top-level `github_app` (client ID, installation ID, private key) whose
+  installation tokens tspackages mints and renews. `github_app: true` on a
+  `git` source fetches its `https://github.com` remotes with tokens narrowed
+  to its repositories (`contents: read`); `api.github.com: {github_app: true}`
+  in `download_credentials` sends tokens that may read `metadata` only.
+
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- A Go module proxy at `/go/` (the `GOPROXY` protocol) with a checksum
+  database proxy at `/go/sumdb/sum.golang.org/`. Sources: `git`, which
+  builds module zips from tagged versions and pseudo-versions of configured
+  modules, and `registry` for `proxy.golang.org` pass-through, verified
+  against sum.golang.org before caching. The status page lists the `go env`
+  settings (`GONOSUMDB` from the git sources), skipped, refused and moved
+  tags, and the checksum database's state.
+
 ### Changed
 
 - The status page has a section per ecosystem, each with its client
   settings and tables; an ecosystem that isn't configured has no section.
+
+### Fixed
+
+- Composer zips and PyPI sdists built from `git` sources no longer depend
+  on the host: git commands ignore the service user's and the system's
+  git attributes files, which could change line endings in an archive.
 
 ## [0.1.0] - 2026-11-12
 
@@ -177,5 +213,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Radiergummi/tspackages/releases/tag/v0.1.0
