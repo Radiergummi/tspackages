@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tailscale.service` serves a Tailscale Service (`svc:<name>`) instead of
+  the node's own name. tsnet terminates TLS for the Service's name and opens
+  each connection with a PROXY protocol header naming the caller, on whose
+  address tspackages runs its WhoIs lookup as before. The node can then be
+  ephemeral and move between hosts. A Service named like its node is a
+  config error.
+- A top-level `github_app` (client ID, installation ID, private key) whose
+  installation tokens tspackages mints and renews. `github_app: true` on a
+  `git` source fetches its `https://github.com` remotes with tokens narrowed
+  to its repositories (`contents: read`); `api.github.com: {github_app: true}`
+  in `download_credentials` sends tokens that may read `metadata` only.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

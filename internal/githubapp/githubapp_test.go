@@ -77,8 +77,11 @@ func checkJWT(tok string, pub *rsa.PublicKey) error {
 		return fmt.Errorf("not a JWT")
 	}
 	var hdr struct{ Alg, Typ string }
-	if err := decodePart(parts[0], &hdr); err != nil || hdr.Alg != "RS256" {
-		return fmt.Errorf("header %+v, %v", hdr, err)
+	if err := decodePart(parts[0], &hdr); err != nil {
+		return err
+	}
+	if hdr.Alg != "RS256" {
+		return fmt.Errorf("alg %q, want RS256", hdr.Alg)
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {

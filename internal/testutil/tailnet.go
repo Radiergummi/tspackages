@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
@@ -87,9 +88,9 @@ func HostService(ctx context.Context, control *testcontrol.Server, host *tsnet.S
 	if err != nil {
 		return err
 	}
-	caps := tailcfg.NodeCapMap{}
-	for k, v := range st.Self.CapMap {
-		caps[k] = v
+	caps := maps.Clone(st.Self.CapMap)
+	if caps == nil {
+		caps = tailcfg.NodeCapMap{}
 	}
 	caps[nodecap.ServiceHost] = []tailcfg.RawMessage{tailcfg.RawMessage(ips)}
 	control.SetNodeCapMap(nodeKey, caps)
@@ -102,7 +103,7 @@ func HostService(ctx context.Context, control *testcontrol.Server, host *tsnet.S
 		if err != nil {
 			return err
 		}
-		if _, err := clc.EditPrefs(ctx, &ipn.MaskedPrefs{RouteAllSet: true, Prefs: ipn.Prefs{RouteAll: true}}); err != nil {
+		if _, err := clc.EditPrefs(ctx, &ipn.MaskedPrefs{RouteAllSet: true, RouteAll: true}); err != nil {
 			return err
 		}
 	}

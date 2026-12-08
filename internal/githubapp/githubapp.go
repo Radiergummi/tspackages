@@ -160,7 +160,9 @@ func (a *App) mint(ctx context.Context, repos []string, perms map[string]string)
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub's message names the problem (a missing permission, an
 		// unknown repository); it carries no secret.
-		var e struct{ Message string }
+		var e struct {
+			Message string `json:"message"`
+		}
 		_ = json.Unmarshal(b, &e)
 		return "", time.Time{}, fmt.Errorf("githubapp: mint installation token: %s: %s", resp.Status, e.Message)
 	}
