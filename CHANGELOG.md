@@ -21,6 +21,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page has a section per ecosystem, each with its client
   settings and tables; an ecosystem that isn't configured has no section.
 
+### Fixed
+
+- Composer zips and PyPI sdists built from `git` sources no longer depend
+  on the host: git commands ignore the service user's and the system's
+  git attributes files, which could change line endings in an archive.
+
 ## [0.1.0] - 2026-11-12
 
 ### Added
