@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Behind `tailscale.service`, Composer dist URLs and PyPI file URLs use
+  `https://`. tsnet terminates TLS before the Service's listener, so the
+  handlers took the requests for plain HTTP and handed out `http://` URLs
+  that nothing serves.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

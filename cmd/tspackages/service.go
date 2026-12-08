@@ -1,9 +1,11 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"time"
 
 	"github.com/pires/go-proxyproto"
@@ -57,4 +59,16 @@ func requireCaller(h *proxyproto.Header) error {
 		return errNoCaller
 	}
 	return nil
+}
+
+// terminatedTLS marks every request as received over TLS for name, as it was:
+// tsnet terminated it before the Service's loopback listener. Handlers build
+// client URLs from r.TLS, and would otherwise hand out http:// URLs that
+// nothing serves.
+func terminatedTLS(name string, h http.Handler) http.Handler {
+	state := &tls.ConnectionState{HandshakeComplete: true, ServerName: name}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.TLS = state
+		h.ServeHTTP(w, r)
+	})
 }
