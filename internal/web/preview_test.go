@@ -30,7 +30,7 @@ func previewWeb() *web.Web {
 			{Name: "hosted", Ecosystem: "npm", OK: false, Detail: "store unreachable"},
 		}},
 		Sections: []web.Section{
-			withCatalog(composer.StatusSection(nil, nil, nil), previewReadmes), pypi.StatusSection(nil, nil),
+			withCatalog(composer.StatusSection(nil, nil, nil), previewReadmes), pypi.StatusSection(nil, nil, nil),
 			withCatalog(npm.StatusSection(nil), previewNPM), maven.StatusSection(nil),
 		},
 		Repo: func(remote string) (githubrepo.Repo, bool) { return previewRepo, remote == previewRemote },
