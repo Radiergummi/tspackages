@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -49,6 +50,11 @@ func ago(d time.Duration) time.Time { return time.Now().Add(-d) }
 var previewComposer = func() *fakeCatalog {
 	c := schemaCatalog()
 	c.pkgs = append(c.pkgs, previewMore.pkgs...)
+	many := web.Package{Name: "acme/many", Description: "A package with a long history.", Latest: "1.39.0", Updated: ago(time.Hour)}
+	for i := 39; i >= 0; i-- {
+		many.Versions = append(many.Versions, web.VersionRef{Version: fmt.Sprintf("1.%d.0", i), Time: ago(time.Duration(40-i) * 24 * time.Hour)})
+	}
+	c.pkgs = append(c.pkgs, many)
 	return c
 }()
 

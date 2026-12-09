@@ -151,3 +151,98 @@ function addCopyButton(target) {
 if (navigator.clipboard) {
   document.querySelectorAll("[data-copy]").forEach(addCopyButton);
 }
+
+// Dates: the server writes a phrase ("3 days ago"); the exact time in the
+// reader's own zone goes into the title.
+
+function localDates(root) {
+  for (const el of root.querySelectorAll("time[datetime]")) {
+    const date = new Date(el.dateTime);
+    if (!Number.isNaN(date.getTime())) {
+      el.title = date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    }
+  }
+}
+
+localDates(document);
+
+// Search while typing: the result region of the page is replaced with the
+// server's result list. Clearing the field brings the page back.
+
+function liveSearch(form, results) {
+  const input = form.elements.q;
+  const eco = form.elements.eco;
+  const original = [...results.childNodes];
+  const address = location.href;
+  let timer;
+  let request;
+  const run = async () => {
+    request?.abort();
+    if (input.value.trim() === "") {
+      results.replaceChildren(...original);
+      history.replaceState(null, "", address);
+      return;
+    }
+    const params = new URLSearchParams({ q: input.value });
+    if (eco?.value) params.set("eco", eco.value);
+    request = new AbortController();
+    let response;
+    try {
+      response = await fetch(`/search?${params}&fragment=1`, { signal: request.signal });
+    } catch {
+      return; // superseded by a newer search, or offline: the form still submits
+    }
+    if (!response.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    results.replaceChildren(...page.body.childNodes);
+    localDates(results);
+    history.replaceState(null, "", `/search?${params}`);
+    announce(results.querySelector("#count")?.textContent ?? "");
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 150);
+  });
+}
+
+const searchForm = document.querySelector("form.search");
+const resultRegion = document.getElementById("results");
+if (searchForm && resultRegion) {
+  liveSearch(searchForm, resultRegion);
+}
+
+// "/" puts the cursor in the search field.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || !searchForm) return;
+  const el = event.target;
+  if (el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+  event.preventDefault();
+  searchForm.elements.q.focus();
+});
+
+// A long list of versions gets a field that narrows it.
+
+function versionFilter(list) {
+  const rows = [...list.children];
+  if (rows.length < 10) return;
+  const label = document.createElement("label");
+  label.className = "narrow";
+  label.textContent = "Filter versions ";
+  const input = document.createElement("input");
+  input.type = "search";
+  input.autocomplete = "off";
+  label.append(input);
+  list.before(label);
+  input.addEventListener("input", () => {
+    const wanted = input.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of rows) {
+      const match = row.querySelector("a").textContent.toLowerCase().includes(wanted);
+      row.hidden = !match;
+      if (match) shown++;
+    }
+    announce(shown === 1 ? "1 version shown" : `${shown} versions shown`);
+  });
+}
+
+document.querySelectorAll("ul.versions.all").forEach(versionFilter);

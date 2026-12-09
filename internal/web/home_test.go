@@ -336,6 +336,11 @@ func TestSearchFragment(t *testing.T) {
 	if got := rec.Header().Get("Content-Security-Policy"); got != web.CSP {
 		t.Errorf("fragment CSP %q", got)
 	}
+	// The fragment replaces the whole result region, so it carries the
+	// per-ecosystem links with this query's counts.
+	if !strings.Contains(body, `<ul class="filter"`) || !strings.Contains(body, `href="/search?q=schema&amp;eco=composer"`) {
+		t.Error("the fragment lacks the links that limit the search to one ecosystem")
+	}
 	if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
 		t.Errorf("fragment Cache-Control %q", got)
 	}

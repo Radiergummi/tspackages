@@ -264,3 +264,6 @@ h1 .version { font-weight: 400; color: var(--muted); }
 .digests dt { color: var(--muted); }
 .digests dd { margin: 0; overflow-wrap: anywhere; }
 .cols > div > h2 { margin-top: 2.5rem; }
+.narrow { display: block; margin: 0 0 0.75rem; color: var(--muted); font-size: 0.875rem; }
+.narrow input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 4px; padding: 0.375rem 0.625rem; margin-left: 0.5rem; }
+#results > .filter { margin-bottom: 1rem; }
