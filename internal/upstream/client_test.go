@@ -630,3 +630,38 @@ func TestTokenSources(t *testing.T) {
 		t.Fatalf("server hit %d times, want 1: a failed token must not send the request", hits)
 	}
 }
+
+type fixedToken string
+
+func (f fixedToken) Token(context.Context) (string, error) { return string(f), nil }
+
+func TestGetWithSendsHeadersButNeverTheirAuthorization(t *testing.T) {
+	var got http.Header
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Clone() }))
+	defer s.Close()
+	host := strings.TrimPrefix(s.URL, "http://")
+	header := http.Header{"If-None-Match": {`"abc"`}, "Accept": {"application/vnd.github+json"}, "Authorization": {"Bearer from-the-caller"}}
+	for name, c := range map[string]*Client{
+		"token source":   testClient(Options{FetchHosts: []string{"127.0.0.1"}, TokenSources: map[string]TokenSource{host: fixedToken("minted")}}),
+		"no credentials": testClient(Options{FetchHosts: []string{"127.0.0.1"}}),
+	} {
+		resp, err := c.GetWith(context.Background(), s.URL, header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got.Get("If-None-Match") != `"abc"` || got.Get("Accept") != "application/vnd.github+json" {
+			t.Errorf("%s: headers = %v", name, got)
+		}
+		want := ""
+		if name == "token source" {
+			want = "Bearer minted"
+		}
+		if got.Get("Authorization") != want {
+			t.Errorf("%s: Authorization = %q, want %q", name, got.Get("Authorization"), want)
+		}
+	}
+	if header.Get("Authorization") != "Bearer from-the-caller" {
+		t.Error("the caller's header was changed")
+	}
+}
