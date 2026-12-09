@@ -10,6 +10,7 @@ import (
 type Code struct {
 	Label string // variant name ("npm", "pnpm", "Maven", "Gradle"); "" when a step has one block
 	File  string // the file Text belongs in ("composer.json"); "" = a shell command
+	Lang  string // highlighting language, a name internal/highlight knows ("json"); "" = plain
 	Text  string
 }
 

@@ -25,7 +25,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 				Title: "Point Maven or Gradle at this registry",
 				Intro: template.HTML("The registry has to be the only repository: both clients try the next repository after a 403. No <code>&lt;server&gt;</code> entry and no <code>credentials</code> block is needed. In Maven the mirror covers everything, and the profile enables snapshots on it."),
 				Code: []web.Code{
-					{Label: "Maven", File: "~/.m2/settings.xml", Text: "<settings>\n" +
+					{Label: "Maven", File: "~/.m2/settings.xml", Lang: "xml", Text: "<settings>\n" +
 						"  <mirrors>\n" +
 						"    <mirror>\n" +
 						"      <id>tspackages</id>\n" +
@@ -49,7 +49,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 						"    <activeProfile>tspackages</activeProfile>\n" +
 						"  </activeProfiles>\n" +
 						"</settings>"},
-					{Label: "Gradle", File: "build.gradle.kts", Text: "repositories {\n" +
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "repositories {\n" +
 						"    maven { url = uri(\"https://{{host}}/maven/\") }\n" +
 						"}"},
 				},
@@ -57,12 +57,12 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 			{
 				Title: "Add a package",
 				Code: []web.Code{
-					{Label: "Maven", File: "pom.xml", Text: "<dependency>\n" +
+					{Label: "Maven", File: "pom.xml", Lang: "xml", Text: "<dependency>\n" +
 						"  <groupId>com.example</groupId>\n" +
 						"  <artifactId>library</artifactId>\n" +
 						"  <version>1.0.0</version>\n" +
 						"</dependency>"},
-					{Label: "Gradle", File: "build.gradle.kts", Text: "dependencies {\n" +
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "dependencies {\n" +
 						"    implementation(\"com.example:library:1.0.0\")\n" +
 						"}"},
 				},
@@ -71,7 +71,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 				Title: "Publish a package",
 				Intro: template.HTML("Name the registry as the deploy target, then run <code>mvn deploy</code> or <code>gradle publish</code>. Release files can't be replaced once deployed."),
 				Code: []web.Code{
-					{Label: "Maven", File: "pom.xml", Text: "<distributionManagement>\n" +
+					{Label: "Maven", File: "pom.xml", Lang: "xml", Text: "<distributionManagement>\n" +
 						"  <repository>\n" +
 						"    <id>tspackages</id>\n" +
 						"    <url>https://{{host}}/maven/</url>\n" +
@@ -81,7 +81,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 						"    <url>https://{{host}}/maven/</url>\n" +
 						"  </snapshotRepository>\n" +
 						"</distributionManagement>"},
-					{Label: "Gradle", File: "build.gradle.kts", Text: "publishing {\n" +
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "publishing {\n" +
 						"    repositories {\n" +
 						"        maven { url = uri(\"https://{{host}}/maven/\") }\n" +
 						"    }\n" +
@@ -91,7 +91,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 			{
 				Title: "Resolve Gradle plugins",
 				Intro: template.HTML("Plugins resolve through the Gradle plugin portal, so keep it and send your own groups to this registry only. Replace <code>com.example</code> with your group."),
-				Code: []web.Code{{File: "settings.gradle.kts", Text: "pluginManagement {\n" +
+				Code: []web.Code{{File: "settings.gradle.kts", Lang: "kotlin", Text: "pluginManagement {\n" +
 					"    repositories {\n" +
 					"        exclusiveContent {\n" +
 					"            forRepository { maven { url = uri(\"https://{{host}}/maven/\") } }\n" +

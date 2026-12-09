@@ -64,6 +64,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   `internal/web` (the web interface: start page, setup guides at
   /setup, /access, the status page at /status, embedded assets; and
   /healthz, /readyz, /metrics).
+- `internal/highlight` — syntax highlighting of the web interface's code
+  blocks: class-only spans from chroma, plain text for unknown languages
+  and oversized blocks.
 - `internal/relay` — one upstream fetch per artifact, streamed to every
   waiting client from a temp file, cached only after its digest matched.
 - `internal/flight` — per-key single-flight shared by the ecosystems.

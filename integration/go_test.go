@@ -394,13 +394,13 @@ func (r *goRegistry) waitForVersion(path, version string) {
 	r.waitFor("/go/"+esc+"/@v/list", version+"\n")
 }
 
-var gonosumdbLine = regexp.MustCompile(`go env -w GONOSUMDB=([^\s<]+)`)
+var gonosumdbLine = regexp.MustCompile(`go env -w GONOSUMDB=(\S+)`)
 
 // noSumDB returns the GONOSUMDB value the setup guide sets.
 func (r *goRegistry) noSumDB() string {
 	r.t.Helper()
 	_, page := r.get("/setup/go")
-	m := gonosumdbLine.FindStringSubmatch(page)
+	m := gonosumdbLine.FindStringSubmatch(testutil.PageText(page))
 	if m == nil {
 		r.t.Fatalf("setup guide has no GONOSUMDB line:\n%s", page)
 	}

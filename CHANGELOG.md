@@ -40,7 +40,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   guide per configured ecosystem, with the registry's host filled in:
   point the client at the registry, add a package, publish one, use it in
   CI. `/access` shows a device who the registry takes it for and which
-  names it may read and publish. Code blocks get a copy button, and guides
+  names it may read and publish. Code blocks are syntax-highlighted and get
+  a copy button, and guides
   with several clients (npm and pnpm, pip and uv, Maven and Gradle)
   remember the one you chose; everything works without JavaScript. Fonts,
   icons, stylesheet and script are embedded in the binary.

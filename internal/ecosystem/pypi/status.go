@@ -19,8 +19,8 @@ func StatusSection(conflicts func() []Conflict, skipped func() []Skipped) web.Se
 				Title: "Point pip or uv at this registry",
 				Intro: "Use this registry as the only index. Don't add it as an extra index next to PyPI: an installer that asks two indexes for one name can be handed the wrong package.",
 				Code: []web.Code{
-					{Label: "pip", File: "pip.conf", Text: "[global]\nindex-url = https://{{host}}/pypi/simple/"},
-					{Label: "uv", File: "pyproject.toml", Text: "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true"},
+					{Label: "pip", File: "pip.conf", Lang: "ini", Text: "[global]\nindex-url = https://{{host}}/pypi/simple/"},
+					{Label: "uv", File: "pyproject.toml", Lang: "toml", Text: "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true"},
 				},
 			},
 			{

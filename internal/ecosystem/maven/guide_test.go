@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/radiergummi/tspackages/internal/highlight"
 )
 
 // The setup guide is a sequence: the client is pointed at the registry
@@ -23,6 +25,11 @@ func TestGuideSteps(t *testing.T) {
 			}
 			if len(s.Code) > 1 && c.Label == "" {
 				t.Errorf("step %q has several blocks but one has no label", s.Title)
+			}
+			// A block for a file names its language, and that language
+			// is one the highlighter knows.
+			if c.File != "" && !strings.Contains(string(highlight.HTML(c.Lang, c.Text)), "<span") {
+				t.Errorf("step %q: the %s block (lang %q) is not highlighted", s.Title, c.File, c.Lang)
 			}
 		}
 	}

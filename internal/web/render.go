@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 
+	"github.com/radiergummi/tspackages/internal/highlight"
 	"github.com/radiergummi/tspackages/internal/identity"
 )
 
@@ -22,7 +23,7 @@ var pages = parsePages()
 
 func parsePages() map[string]*template.Template {
 	shared := []string{"templates/layout.html", "templates/icons.html"}
-	base := template.Must(template.New("base").Funcs(template.FuncMap{"asset": assetPath}).ParseFS(files, shared...))
+	base := template.Must(template.New("base").Funcs(template.FuncMap{"asset": assetPath, "highlight": highlight.HTML}).ParseFS(files, shared...))
 	all, err := fs.Glob(files, "templates/*.html")
 	if err != nil {
 		panic(err) // the pattern is constant

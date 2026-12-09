@@ -25,6 +25,11 @@
   --warn-ink: #6b4400;
   --bad: #b3261e;
   --mark: #ffe27a;
+  --hl-comment: #59616c;
+  --hl-keyword: #0b4fd3;
+  --hl-string: #0f6a32;
+  --hl-number: #8a4600;
+  --hl-name: #0a626d;
   --sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -40,6 +45,11 @@
     --warn-ink: #ffd88a;
     --bad: #ff8a80;
     --mark: #6a5200;
+    --hl-comment: #a3abb6;
+    --hl-keyword: #92b6ff;
+    --hl-string: #86dba0;
+    --hl-number: #f5c06a;
+    --hl-name: #7dd3dc;
   }
 }
 
@@ -207,3 +217,9 @@ main > h3 { margin-top: 1rem; }
   .cmd { flex-direction: column-reverse; align-items: stretch; gap: 0.5rem; }
   .cmd > .btn { align-self: flex-end; }
 }
+
+pre code :is(.c, .c1, .cm, .ch, .cs, .cpf) { color: var(--hl-comment); }
+pre code :is(.k, .kc, .kd, .kn, .kp, .kr, .kt, .cp) { color: var(--hl-keyword); }
+pre code :is(.s, .s1, .s2, .sa, .sb, .sc, .sd, .sh, .si, .sx, .sr, .ss, .dl) { color: var(--hl-string); }
+pre code :is(.m, .mb, .mf, .mh, .mi, .mo, .il, .se) { color: var(--hl-number); }
+pre code :is(.nt, .na, .nc, .nf, .nv, .nb) { color: var(--hl-name); }

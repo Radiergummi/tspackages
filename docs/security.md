@@ -406,5 +406,11 @@ whole only up to their caps. The caps:
 - The request's `Host` header is echoed into the setup guides' code blocks,
   escaped. A caller who sends a false `Host` sees it in their own page
   only.
+- Code blocks are syntax-highlighted on the server (`internal/highlight`,
+  with chroma). The output is the escaped text in `<span>` elements that
+  carry a class each and never a style, so the policy above stays as strict.
+  A block is highlighted only when its language is named and known and it
+  is at most 64KiB; highlighting one block is cut off after half a second,
+  and the block is then shown as plain text.
 - `/access` shows a caller their own login or tags, device name and rules,
   and those of no other caller.
