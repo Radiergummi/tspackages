@@ -234,7 +234,10 @@ func normPrefix(p string) string {
 func validateSources(eco string, sources []Source, stores map[string]StoreConfig, opts ValidateOptions) []error {
 	var errs []error
 	seen := map[string]bool{}
-	type claim struct{ pattern, source string }
+	type claim struct {
+		pattern, source string
+		storage         bool
+	}
 	var earlier []claim // claims of the sources before s
 	unclaimed := 0
 	rules := ecosystems[eco]
@@ -265,11 +268,17 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 					add("claim %q overlaps claim %q of earlier source %q; uploads matching both would never be served (list the storage source first)", c, e.pattern, e.source)
 					break
 				}
+				// A storage source accepts and discards an uploaded
+				// maven-metadata.xml; any other source refuses it.
+				if !e.storage && rules.readingsOverlap != nil && rules.readingsOverlap(c, e.pattern) {
+					add("claim %q and claim %q of earlier source %q both claim some maven-metadata.xml paths, as group and as artifact; deploys of those would fail (list the storage source first)", c, e.pattern, e.source)
+					break
+				}
 			}
 		}
 		for _, c := range s.Claims {
 			if rules.validClaim(c) {
-				earlier = append(earlier, claim{c, s.Name})
+				earlier = append(earlier, claim{c, s.Name, s.Type == "storage"})
 			}
 		}
 		if slices.Contains(rules.types, s.Type) {
@@ -434,6 +443,18 @@ func mavenOverlap(a, b string) bool {
 		return false
 	}
 	return !aHas || !bHas || globsOverlap(aa, ba)
+}
+
+// mavenReadingsOverlap reports whether some maven-metadata.xml path matches
+// claim a in its artifact reading ("<g>:<a>") and claim b in its group
+// reading ("<g>.<a>", matched by b's group part alone). Neither is "*".
+func mavenReadingsOverlap(a, b string) bool {
+	ag, aa, ok := strings.Cut(a, ":")
+	if !ok {
+		aa = "*"
+	}
+	bg, _, _ := strings.Cut(b, ":")
+	return globsOverlap(ag+"."+aa, bg)
 }
 
 // mavenGroupsOverlap reports whether some group matches both group patterns:

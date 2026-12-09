@@ -197,6 +197,32 @@ func TestMavenOverlap(t *testing.T) {
 	}
 }
 
+// A maven-metadata.xml path has an artifact reading and a group reading; an
+// earlier registry claiming one reading would take the deploys of the other.
+func TestMavenMetadataReadingsOverlap(t *testing.T) {
+	const central = "https://repo.maven.apache.org/maven2/"
+	ok := func(name string, sources ...Source) {
+		t.Helper()
+		if got := mavenErrs(sources...); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	ok("storage before storage", npmStore("a", "com.acme:lib"), npmStore("b", "com.acme.lib"))
+	ok("storage first", npmStore("own", "com.acme.lib"), mavenReg(central, "com.acme:lib"))
+	ok("unrelated", mavenReg(central, "com.acme:lib"), npmStore("own", "com.acme.app"))
+	ok("artifact not a group", mavenReg(central, "com.acme:lib"), npmStore("own", "com.acme.lib.x"))
+	for name, sources := range map[string][]Source{
+		"artifact vs group":      {mavenReg(central, "com.acme:lib"), npmStore("own", "com.acme.lib")},
+		"group vs artifact":      {mavenReg(central, "com.acme.lib"), npmStore("own", "com.acme:lib")},
+		"any artifact vs group":  {mavenReg(central, "com.acme"), npmStore("own", "com.acme.lib")},
+		"artifact glob vs group": {mavenReg(central, "com.acme:li*"), npmStore("own", "com.acme.lib.*")},
+	} {
+		if got := mavenErrs(sources...); !strings.Contains(got, "maven-metadata.xml") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestMavenSourceKeys(t *testing.T) {
 	if got := mavenErrs(mavenReg("https://repo.maven.apache.org/maven2")); !strings.Contains(got, "trailing") {
 		t.Errorf("registry url without slash: %q", got)

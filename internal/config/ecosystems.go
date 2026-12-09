@@ -20,6 +20,9 @@ type ecosystemRules struct {
 	validClaim func(string) bool      // claim grammar
 	hint       string                 // claim grammar hint in errors
 	overlap    func(a, b string) bool // some name matches both valid claims
+	// readingsOverlap, when set, reports whether a path that has two
+	// readings can match one claim in each (maven-metadata.xml).
+	readingsOverlap func(a, b string) bool
 	// source checks ecosystem-only keys of one source; earlier are the
 	// sources before it, in order.
 	source func(s Source, earlier []Source, opts ValidateOptions, add func(format string, a ...any))
@@ -52,7 +55,10 @@ var ecosystems = map[string]ecosystemRules{
 		validClaim: func(c string) bool { return c == "*" || mavenClaimRe.MatchString(c) },
 		hint:       `use "*", "<group>" or "<group>:<artifact>" in lowercase; a group is dotted [a-z0-9_-] segments and may end in ".*"`,
 		overlap:    func(a, b string) bool { return a == "*" || b == "*" || mavenOverlap(a, b) },
-		source:     noGitSource("maven"),
+		readingsOverlap: func(a, b string) bool {
+			return mavenReadingsOverlap(a, b) || mavenReadingsOverlap(b, a)
+		},
+		source: noGitSource("maven"),
 	},
 	"npm": {
 		types:      []string{"registry", "storage"},

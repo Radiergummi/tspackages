@@ -184,7 +184,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   reading group-level metadata needs a rule for the whole group
   (`<group>` or `<group>:*`), and its sources are asked only for callers
   allowed it. An unclaimed metadata path is granted by a rule for either
-  reading. Every key segment from a coordinate or file name goes through
+  reading. A `storage` claim that shares a metadata path, through the
+  other reading, with a claim of an earlier non-storage source is a
+  config error. Every key segment from a coordinate or file name goes through
   `storage.EscapeSegment`, so coordinate parts are at most 156 bytes, and
   storage accepts file names of at most 153 bytes and `groupId:artifactId`
   of at most 156. Release and timestamped SNAPSHOT files are write-once
