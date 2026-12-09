@@ -178,6 +178,8 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 		Match:     goproxy.Match,
 		Client:    "Go",
 		Noun:      "module",
+		Language:  "Go",
+		Summary:   "Fetch private Go modules through GOPROXY, without git credentials on every machine.",
 		Guide: []web.Step{
 			{
 				Title: "Point Go at this registry",

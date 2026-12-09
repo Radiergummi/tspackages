@@ -13,7 +13,6 @@
 <div class="wrap">
 <a class="brand" href="/">tspackages</a>
 {{if not .Bare}}<nav aria-label="Main">
-<a href="/"{{if eq .Nav "packages"}} aria-current="page"{{end}}>Packages</a>
 <a href="/setup"{{if eq .Nav "setup"}} aria-current="page"{{end}}>Setup</a>
 <a href="/status"{{if eq .Nav "status"}} aria-current="page"{{end}}>Status{{if .Failing}} {{template "icon" "triangle-alert"}}<span class="skip"> has problems</span>{{end}}</a>
 </nav>

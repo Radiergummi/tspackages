@@ -14,6 +14,8 @@ func StatusSection(conflicts func() []Conflict, skipped func() []Skipped) web.Se
 		Match:     Match,
 		Client:    "pip and uv",
 		Noun:      "package",
+		Language:  "Python",
+		Summary:   "Install and publish private Python packages with pip, uv and twine, without index credentials.",
 		Guide: []web.Step{
 			{
 				Title: "Point pip or uv at this registry",

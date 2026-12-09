@@ -7,8 +7,9 @@ import (
 )
 
 type setupData struct {
-	Client string
-	Steps  []Step
+	Client  string
+	Summary string
+	Steps   []Step
 }
 
 type setupIndexData struct {
@@ -16,14 +17,14 @@ type setupIndexData struct {
 }
 
 type setupLink struct {
-	Ecosystem, Client string
+	Ecosystem, Client, Language, Summary string
 }
 
 // setupIndex lists the setup guides of the mounted ecosystems.
 func (w *Web) setupIndex(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
 	var d setupIndexData
 	for _, s := range w.mounted() {
-		d.Guides = append(d.Guides, setupLink{Ecosystem: s.Ecosystem, Client: s.Client})
+		d.Guides = append(d.Guides, setupLink{Ecosystem: s.Ecosystem, Client: s.Client, Language: s.Language, Summary: s.Summary})
 	}
 	w.render(rw, r, "setup_index.html", page{Title: "Setup", Nav: "setup", Data: d})
 }
@@ -37,7 +38,7 @@ func (w *Web) setup(rw http.ResponseWriter, r *http.Request, _ identity.Caller) 
 				host = w.hostname
 			}
 			w.render(rw, r, "setup.html", page{Title: "Set up " + s.Client, Nav: "setup",
-				Data: setupData{Client: s.Client, Steps: withHost(s.Guide, host)}})
+				Data: setupData{Client: s.Client, Summary: s.Summary, Steps: withHost(s.Guide, host)}})
 			return
 		}
 	}

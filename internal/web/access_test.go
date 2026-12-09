@@ -31,6 +31,10 @@ func TestAccessShowsIdentityAndRules(t *testing.T) {
 		t.Fatalf("code %d", rec.Code)
 	}
 	body := rec.Body.String()
+	// The opening line is for the person debugging a refusal.
+	if !strings.Contains(body, "A client that gets a 403") || strings.Contains(body, "knows this device by its tailnet identity") {
+		t.Error("the opening line does not say what to do about a 403")
+	}
 	for _, want := range []string{"<h1>Your access</h1>", "a@b", "laptop"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)

@@ -40,4 +40,9 @@ func TestGuideSteps(t *testing.T) {
 	if sec.Client == "" || sec.Noun == "" {
 		t.Error("the section lacks its client or noun")
 	}
+	// The guide index shows the language and one sentence on what the
+	// guide gets you.
+	if sec.Language != "Java and Kotlin" || !strings.Contains(sec.Summary, "Maven") || !strings.HasSuffix(sec.Summary, ".") {
+		t.Errorf("language %q, summary %q", sec.Language, sec.Summary)
+	}
 }

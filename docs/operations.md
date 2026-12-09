@@ -361,7 +361,7 @@ tailnet identity:
 | `/readyz` | `ok`, or `503` when a store doesn't answer | A grant with at least one rule |
 | `/metrics` | Prometheus metrics | A grant with at least one rule |
 | `/status` | Status page | A grant with at least one rule |
-| `/`, `/setup`, `/access` | Start page, setup guides, the caller's rules | A grant with at least one rule |
+| `/setup`, `/access` | Setup guides, the caller's rules; `/` leads to `/setup` | A grant with at least one rule |
 | `/assets/` | The pages' stylesheet, script and fonts | Any tailnet identity |
 
 There is no monitoring-only capability. The monitoring node needs a grant

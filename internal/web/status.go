@@ -63,7 +63,7 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.page(w.home))
+	mux.HandleFunc("GET /{$}", w.page(w.root))
 	mux.HandleFunc("GET /status", w.page(w.status))
 	mux.HandleFunc("GET /access", w.page(w.access))
 	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
@@ -121,38 +121,30 @@ func (w *Web) readyz(rw http.ResponseWriter, r *http.Request) {
 }
 
 type statusData struct {
-	Ecosystems []string
-	Health     []Health
-	Moved      []pins.MovedTag
-	Shared     []tableView // level 2 tables of the mounted sections
-	Sections   []sectionView
+	Health   []Health // Ecosystem holds the ecosystem's title, "" when it isn't mounted
+	Moved    []pins.MovedTag
+	Shared   []tableView // level 2 tables of the mounted sections
+	Sections []sectionView
 }
 
 func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Caller) {
 	var d statusData
-	mounted := map[string]bool{}
-	for _, e := range w.eco {
-		d.Ecosystems = append(d.Ecosystems, e.Name())
-		mounted[e.Name()] = true
-	}
-	slices.Sort(d.Ecosystems)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	shown := map[string]Section{}
-	for _, s := range w.sections {
-		if mounted[s.Ecosystem] {
-			shown[s.Ecosystem] = s
-			d.Sections = append(d.Sections, s.view(caller))
-			for i, t := range s.Tables {
-				if t.Level == 2 {
-					d.Shared = append(d.Shared, s.tableView(caller, i))
-				}
+	for _, s := range w.mounted() {
+		shown[s.Ecosystem] = s
+		d.Sections = append(d.Sections, s.view(caller))
+		for i, t := range s.Tables {
+			if t.Level == 2 {
+				d.Shared = append(d.Shared, s.tableView(caller, i))
 			}
 		}
 	}
 	for _, src := range w.sources {
 		for _, h := range src.Health(ctx) {
 			if s, ok := shown[h.Ecosystem]; !h.Scoped || (ok && s.readable(caller, h.Packages)) {
+				h.Ecosystem = s.Title
 				d.Health = append(d.Health, h)
 			}
 		}
@@ -169,4 +161,9 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Ca
 // hasAnyRule reports whether the rules hold at least one read or write entry.
 func hasAnyRule(rules []authz.Rule) bool {
 	return slices.ContainsFunc(rules, func(r authz.Rule) bool { return len(r.Read)+len(r.Write) > 0 })
+}
+
+// root leads to the setup guides: the start page has nothing of its own.
+func (w *Web) root(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
+	http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 }

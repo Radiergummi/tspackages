@@ -36,7 +36,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `maven-metadata.xml` (a group's plugin list) needs a rule for the whole
   group, `maven:<group>` or `maven:<group>:*`. The status page lists
   upstream release and timestamped files that changed.
-- A web interface. `/` is the start page; `/setup/<ecosystem>` is a setup
+- A web interface. `/setup/<ecosystem>` is a setup
   guide per configured ecosystem, with the registry's host filled in:
   point the client at the registry, add a package, publish one, use it in
   CI. `/access` shows a device who the registry takes it for and which
