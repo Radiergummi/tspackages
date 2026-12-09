@@ -176,6 +176,8 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 		Ecosystem: "go",
 		Title:     "Go",
 		Match:     goproxy.Match,
+		Catalog:   goproxy.NewCatalog(gitSrcs),
+		Use:       goproxy.Use,
 		Client:    "Go",
 		Noun:      "module",
 		Language:  "Go",
