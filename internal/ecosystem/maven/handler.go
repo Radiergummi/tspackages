@@ -243,7 +243,11 @@ func (h *Maven) route(w http.ResponseWriter, r *http.Request, caller identity.Ca
 }
 
 func (h *Maven) file(w http.ResponseWriter, r *http.Request, e *entry, p Path, cands []Source) {
+	head := r.Method == http.MethodHead
 	f, src, err := resolve.First(r.Context(), cands, func(ctx context.Context, s Source) (File, error) {
+		if head {
+			return s.Head(ctx, p)
+		}
 		return s.File(ctx, p)
 	})
 	if err != nil {
@@ -251,7 +255,9 @@ func (h *Maven) file(w http.ResponseWriter, r *http.Request, e *entry, p Path, c
 		return
 	}
 	e.source = src.Name()
-	defer f.Body.Close()
+	if f.Body != nil {
+		defer f.Body.Close()
+	}
 	hd := w.Header()
 	hd.Set("Content-Type", "application/octet-stream")
 	if f.Size >= 0 {
@@ -272,7 +278,7 @@ func (h *Maven) file(w http.ResponseWriter, r *http.Request, e *entry, p Path, c
 	if !f.Modified.IsZero() {
 		hd.Set("Last-Modified", f.Modified.UTC().Format(http.TimeFormat))
 	}
-	if r.Method == http.MethodHead {
+	if head {
 		return
 	}
 	// Copied to its end: a cache hit's digest check runs on the final Read,

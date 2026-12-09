@@ -116,6 +116,14 @@ func (f *fakeSource) File(_ context.Context, p Path) (File, error) {
 	return file, nil
 }
 
+func (f *fakeSource) Head(ctx context.Context, p Path) (File, error) {
+	file, err := f.File(ctx, p)
+	if err == nil {
+		file.Body = nil
+	}
+	return file, err
+}
+
 func (f *fakeSource) Digests(_ context.Context, p Path) (Digests, error) {
 	if err := f.record(); err != nil {
 		return Digests{}, err
