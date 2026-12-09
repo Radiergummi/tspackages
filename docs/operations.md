@@ -781,7 +781,8 @@ At the default `upstream_fetches_per_second` of 10 per node, the first
 waiting for the limiter. Raise the limit for CI nodes that build against a
 cold cache. A release file's `.sha1` is fetched once and kept, so later
 builds of release dependencies make no upstream request, even with a
-fresh `~/.m2`. SNAPSHOT files' `.sha1`, files the upstream lacks and
+fresh `~/.m2`. It's dropped when the file's bytes don't match it, so the
+next request reads the upstream's `.sha1` again. SNAPSHOT files' `.sha1`, files the upstream lacks and
 `maven-metadata.xml` are fetched again after `metadata_ttl`. Files and
 `maven-metadata.xml` carry `X-Checksum-Sha1` and `X-Checksum-Md5`, so
 Maven doesn't request the checksum files.

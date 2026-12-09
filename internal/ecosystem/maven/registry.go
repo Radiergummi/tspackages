@@ -264,6 +264,14 @@ func (s *RegistrySource) open(ctx context.Context, p Path, m mapping) (File, err
 	if err != nil {
 		return File{}, err
 	}
+	// A mismatch drops the mapping, even a release's: the next request reads
+	// the upstream's .sha1 again rather than failing on it for good.
+	body = &dropOnMismatch{ReadCloser: body, drop: func() {
+		key := s.pathKey("paths", p) + ".json"
+		if err := s.cache.Delete(context.WithoutCancel(ctx), key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			s.log.Warn("drop maven checksum after a digest mismatch", "source", s.name, "file", p.String(), "error", err)
+		}
+	}}
 	f := File{Body: body, Size: size, Digests: Digests{SHA1: m.SHA1}, Modified: modified, Immutable: p.Immutable()}
 	if hit {
 		metrics.ObserveCacheHit(ecoName, s.name)
@@ -272,6 +280,23 @@ func (s *RegistrySource) open(ctx context.Context, p Path, m mapping) (File, err
 		}
 	}
 	return f, nil
+}
+
+// dropOnMismatch calls drop once when a Read fails with
+// relay.ErrDigestMismatch.
+type dropOnMismatch struct {
+	io.ReadCloser
+	drop    func()
+	dropped bool
+}
+
+func (d *dropOnMismatch) Read(b []byte) (int, error) {
+	n, err := d.ReadCloser.Read(b)
+	if err != nil && !d.dropped && errors.Is(err, relay.ErrDigestMismatch) {
+		d.dropped = true
+		d.drop()
+	}
+	return n, err
 }
 
 // teeBody reads through a TeeReader and closes the upstream body.

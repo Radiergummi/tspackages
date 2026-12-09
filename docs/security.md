@@ -325,7 +325,10 @@ fail and the status page names it. The caps:
   `maven:com.acme.*`); when both readings are claimed, the group level's
   sources are asked only for a caller that may read the group too. An
   unclaimed path is granted by a rule for either reading. A one-segment
-  group's `acme/maven-metadata.xml` has only the group reading. Upstream
+  group's `acme/maven-metadata.xml` has only the group reading. A
+  `storage` claim whose metadata paths an earlier non-storage source
+  claims through the other reading is a config error, since that source
+  would take their deploys. Upstream
   URLs are built only from a parsed and re-serialized path.
 - **Checksums describe the bytes served.** tspackages generates `.sha1`,
   `.md5`, `.sha256`, `.sha512` and the `X-Checksum-Sha1`, `X-Checksum-Md5`
