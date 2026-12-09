@@ -1,0 +1,24 @@
+{{define "content"}}<h1>Set up {{.Data.Client}}</h1>
+{{if .Data.Summary}}<p class="lede">{{.Data.Summary}}</p>
+{{end}}<ol class="steps" role="list">
+{{range .Data.Steps}}<li>
+<h2>{{.Title}}</h2>
+{{if .Intro}}<p>{{.Intro}}</p>
+{{end}}{{if eq (len .Code) 1}}{{range .Code}}{{template "code" .}}{{end}}{{else if .Code}}<div data-variants>
+{{range .Code}}<section data-variant="{{.Label}}">
+<h3>{{.Label}}</h3>
+{{template "code" .}}</section>
+{{end}}</div>
+{{end}}</li>
+{{end}}</ol>
+<h2>If it fails</h2>
+<dl class="errors">
+<dt>403</dt>
+<dd>This device has no grant for that name. <a href="/access">See what this device may read and publish.</a></dd>
+<dt>404</dt>
+<dd>No source of this registry serves that name or version.</dd>
+</dl>
+{{end}}
+{{define "code"}}{{if .File}}<p class="file">{{.File}}</p>
+{{end}}<pre data-copy><code>{{.Text}}</code></pre>
+{{end}}

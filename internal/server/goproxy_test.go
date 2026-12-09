@@ -97,10 +97,10 @@ func TestBuildWiresGo(t *testing.T) {
 	if w := do(h, "GET", "/go/sumdb/sum.golang.org/supported", nil); w.Code != http.StatusOK {
 		t.Fatalf("GET supported = %d %s", w.Code, w.Body)
 	}
-	w := do(h, "GET", "/", nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go env -w GOPROXY=https://example.com/go") {
-		t.Fatalf("status page lacks the Go snippet: %d %s", w.Code, w.Body)
+	if w := do(h, "GET", "/setup/go", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go env -w GOPROXY=https://example.com/go") {
+		t.Fatalf("setup guide lacks the go env commands: %d %s", w.Code, w.Body)
 	}
+	w := do(h, "GET", "/status", nil)
 	if !strings.Contains(w.Body.String(), "sum.golang.org") {
 		t.Errorf("status page lacks the checksum database row")
 	}
@@ -229,13 +229,15 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/", nil).Body.String()
+		body := do(h, "GET", "/setup/go", nil).Body.String()
 		for _, want := range []string{
 			"go env -w GOPROXY=https://example.com/go\ngo env -w GONOSUMDB=github.com/acme,github.com/Acme/SDK\ngo env -u GOPRIVATE GONOPROXY",
-			"No <code>,direct</code>: a 404 for a private module would fall through to VCS.",
+			"without <code>,direct</code>: a 404 for a private module would fall through to the version control host.",
+			"export GOPROXY=https://example.com/go\nexport GONOSUMDB=github.com/acme,github.com/Acme/SDK</code>",
+			"served after the next sync",
 		} {
 			if !strings.Contains(body, want) {
-				t.Errorf("status page lacks %q:\n%s", want, body)
+				t.Errorf("setup guide lacks %q:\n%s", want, body)
 			}
 		}
 		// Without a registry source there is no checksum database.
@@ -253,9 +255,9 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/", nil).Body.String()
-		if !strings.Contains(body, "go env -w GOPROXY=https://example.com/go\ngo env -u GOPRIVATE GONOPROXY") {
-			t.Errorf("status page lacks the snippet without GONOSUMDB:\n%s", body)
+		body := do(h, "GET", "/setup/go", nil).Body.String()
+		if !strings.Contains(body, "go env -w GOPROXY=https://example.com/go\ngo env -u GOPRIVATE GONOPROXY") || strings.Contains(body, "GONOSUMDB") {
+			t.Errorf("setup guide lacks the commands without GONOSUMDB:\n%s", body)
 		}
 	})
 }
@@ -286,7 +288,7 @@ func TestGoStatusFiltersByReadRules(t *testing.T) {
 	startLoops(t, start)
 	page := func(addr string) func() *httptest.ResponseRecorder {
 		return func() *httptest.ResponseRecorder {
-			r := httptest.NewRequest("GET", "/", nil)
+			r := httptest.NewRequest("GET", "/status", nil)
 			r.RemoteAddr = addr
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
@@ -301,7 +303,7 @@ func TestGoStatusFiltersByReadRules(t *testing.T) {
 		t.Errorf("acme reader does not see the remote's health row:\n%s", w.Body)
 	}
 	other := page("192.0.2.2:1")().Body.String()
-	if !strings.Contains(other, "go env -w GOPROXY") {
+	if !strings.Contains(other, "Tags skipped or refused") {
 		t.Fatalf("other reader's page lacks the Go section:\n%s", other)
 	}
 	if strings.Contains(other, reason) || strings.Contains(other, repo) {

@@ -1,10 +1,8 @@
-// Package web serves the status page, health probes and metrics.
+// Package web serves the web interface, health probes and metrics.
 package web
 
 import (
 	"context"
-	_ "embed"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -24,27 +22,24 @@ type (
 	StatusSource = metrics.StatusSource
 )
 
-//go:embed status.html
-var statusHTML string
-
-var statusTmpl = template.Must(template.New("status").Parse(statusHTML))
-
-// Web serves /, /healthz, /readyz and /metrics.
+// Web serves the pages, their assets, /healthz, /readyz and /metrics.
 type Web struct {
-	hostname string
-	eco      []ecosystem.Ecosystem
-	sources  []StatusSource
-	moved    func() []pins.MovedTag
-	sections []Section
-	ready    func(ctx context.Context) error
+	hostname   string
+	capability string
+	eco        []ecosystem.Ecosystem
+	sources    []StatusSource
+	moved      func() []pins.MovedTag
+	sections   []Section
+	ready      func(ctx context.Context) error
 
 	readyTimeout time.Duration
 }
 
-// Options configures the status endpoints. Nil functions report nothing,
+// Options configures the pages and probes. Nil functions report nothing,
 // and a nil Ready is always ready.
 type Options struct {
 	Hostname   string // fallback host for client snippets when a request carries none
+	Capability string // the app capability; the 403 page names it
 	Ecosystems []ecosystem.Ecosystem
 	Sources    []StatusSource
 	Moved      func() []pins.MovedTag
@@ -53,9 +48,9 @@ type Options struct {
 	Ready    func(ctx context.Context) error
 }
 
-// New returns the status endpoints.
+// New returns the pages and probes.
 func New(o Options) *Web {
-	w := &Web{hostname: o.Hostname, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
+	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
 		ready: o.Ready, readyTimeout: 5 * time.Second}
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
@@ -68,7 +63,12 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.status)
+	mux.HandleFunc("GET /{$}", w.page(w.root))
+	mux.HandleFunc("GET /status", w.page(w.status))
+	mux.HandleFunc("GET /access", w.page(w.access))
+	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
+	mux.HandleFunc("GET /setup/{eco}", w.page(w.setup))
+	mux.HandleFunc("GET /assets/{file}", w.requireCaller(w.asset))
 	mux.HandleFunc("GET /healthz", w.requireCaller(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = rw.Write([]byte("ok"))
@@ -120,49 +120,31 @@ func (w *Web) readyz(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write([]byte("ok"))
 }
 
-type pageData struct {
-	Host       string
-	Ecosystems []string
-	Health     []Health
-	Moved      []pins.MovedTag
-	Shared     []tableView // level 2 tables of the mounted sections
-	Sections   []sectionView
+type statusData struct {
+	Health   []Health // Ecosystem holds the ecosystem's title, "" when it isn't mounted
+	Moved    []pins.MovedTag
+	Shared   []tableView // level 2 tables of the mounted sections
+	Sections []sectionView
 }
 
-func (w *Web) status(rw http.ResponseWriter, r *http.Request) {
-	caller, ok := identity.FromContext(r.Context())
-	if !ok || !hasAnyRule(caller.Rules) {
-		http.Error(rw, "forbidden", http.StatusForbidden)
-		return
-	}
-	host := r.Host
-	if host == "" {
-		host = w.hostname
-	}
-	d := pageData{Host: host}
-	mounted := map[string]bool{}
-	for _, e := range w.eco {
-		d.Ecosystems = append(d.Ecosystems, e.Name())
-		mounted[e.Name()] = true
-	}
-	slices.Sort(d.Ecosystems)
+func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Caller) {
+	var d statusData
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	shown := map[string]Section{}
-	for _, s := range w.sections {
-		if mounted[s.Ecosystem] {
-			shown[s.Ecosystem] = s
-			d.Sections = append(d.Sections, s.view(caller, host))
-			for _, t := range s.Tables {
-				if t.Level == 2 {
-					d.Shared = append(d.Shared, s.tableView(caller, t))
-				}
+	for _, s := range w.mounted() {
+		shown[s.Ecosystem] = s
+		d.Sections = append(d.Sections, s.view(caller))
+		for i, t := range s.Tables {
+			if t.Level == 2 {
+				d.Shared = append(d.Shared, s.tableView(caller, i))
 			}
 		}
 	}
 	for _, src := range w.sources {
 		for _, h := range src.Health(ctx) {
 			if s, ok := shown[h.Ecosystem]; !h.Scoped || (ok && s.readable(caller, h.Packages)) {
+				h.Ecosystem = s.Title
 				d.Health = append(d.Health, h)
 			}
 		}
@@ -173,16 +155,15 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request) {
 			d.Moved = append(d.Moved, m)
 		}
 	}
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	rw.Header().Set("Cache-Control", "private, no-store")
-	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	if err := statusTmpl.Execute(rw, d); err != nil {
-		http.Error(rw, "internal error", http.StatusInternalServerError)
-	}
+	w.render(rw, r, "status.html", page{Title: "Status", Nav: "status", Data: d})
 }
 
 // hasAnyRule reports whether the rules hold at least one read or write entry.
 func hasAnyRule(rules []authz.Rule) bool {
 	return slices.ContainsFunc(rules, func(r authz.Rule) bool { return len(r.Read)+len(r.Write) > 0 })
+}
+
+// root leads to the setup guides: the start page has nothing of its own.
+func (w *Web) root(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
+	http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 }

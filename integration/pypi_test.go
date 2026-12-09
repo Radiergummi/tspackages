@@ -449,7 +449,7 @@ func TestWorkspaceMembers(t *testing.T) {
 	if again := r.waitFor("gitpkg-a", "gitpkg_a-1.0.0.tar.gz"); sha256Of(t, again) != sha256Of(t, page) {
 		t.Fatalf("published sdist changed:\n%s\n%s", page, again)
 	}
-	resp, err := http.Get(r.URL + "/")
+	resp, err := http.Get(r.URL + "/status")
 	if err == nil {
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()

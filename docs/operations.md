@@ -360,7 +360,9 @@ tailnet identity:
 | `/healthz` | `ok` while the process serves | Any tailnet identity |
 | `/readyz` | `ok`, or `503` when a store doesn't answer | A grant with at least one rule |
 | `/metrics` | Prometheus metrics | A grant with at least one rule |
-| `/` | Status page | A grant with at least one rule |
+| `/status` | Status page | A grant with at least one rule |
+| `/setup`, `/access` | Setup guides, the caller's rules; `/` leads to `/setup` | A grant with at least one rule |
+| `/assets/` | The pages' stylesheet, script and fonts | Any tailnet identity |
 
 There is no monitoring-only capability. The monitoring node needs a grant
 with at least one `read` or `write` entry and can do what that entry allows,
@@ -428,7 +430,8 @@ it a new version, anyway.
 
 ### Client setup
 
-Each machine runs, with the `GONOSUMDB` value from the status page:
+Each machine runs, with the `GONOSUMDB` value from the setup guide at
+`/setup/go`:
 
 ```sh
 go env -w GOPROXY=https://<hostname>.<tailnet>.ts.net/go
@@ -617,8 +620,8 @@ a public artifact with the same coordinates from there. tspackages itself
 never asks an upstream for claimed coordinates; keeping clients from
 asking is the client configuration's job.
 
-For Maven, `~/.m2/settings.xml` (the status page shows it with the host
-filled in):
+For Maven, `~/.m2/settings.xml` (the setup guide at `/setup/maven` shows
+it with the host filled in):
 
 ```xml
 <settings>

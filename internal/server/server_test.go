@@ -359,8 +359,8 @@ func TestBuildWiresPyPI(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "acme_core-1.0.0-py3-none-any.whl") {
 		t.Fatalf("index = %d %s", w.Code, w.Body)
 	}
-	if w := do(h, "GET", "/", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/pypi/simple/") {
-		t.Fatalf("status page lacks the PyPI snippet: %d", w.Code)
+	if w := do(h, "GET", "/setup/pypi", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/pypi/simple/") {
+		t.Fatalf("setup guide lacks the registry URL: %d", w.Code)
 	}
 	entries, err := os.ReadDir(filepath.Join(cfg.Storage.WorkDir, "uploads"))
 	if err != nil || len(entries) != 0 {
@@ -434,8 +434,8 @@ func TestBuildNPM(t *testing.T) {
 	if w := do(h, "POST", "/-/npm/v1/oidc/token/exchange/package/x", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("oidc exchange at the root = %d", w.Code)
 	}
-	if w := do(h, "GET", "/", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/npm/") {
-		t.Fatalf("status page lacks the npm snippet: %d", w.Code)
+	if w := do(h, "GET", "/setup/npm", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/npm/") {
+		t.Fatalf("setup guide lacks the registry URL: %d", w.Code)
 	}
 }
 
@@ -458,7 +458,7 @@ func TestBuildMaven(t *testing.T) {
 	if w := do(h, "PUT", "/maven//com/example/x/1.0/x-1.0.jar", strings.NewReader("x")); w.Code != http.StatusCreated {
 		t.Fatalf("PUT with a doubled slash = %d %s, want 201", w.Code, w.Body)
 	}
-	if w := do(h, "GET", "/", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/maven/") {
-		t.Fatalf("status page lacks the maven snippet: %d", w.Code)
+	if w := do(h, "GET", "/setup/maven", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/maven/") {
+		t.Fatalf("setup guide lacks the registry URL: %d", w.Code)
 	}
 }

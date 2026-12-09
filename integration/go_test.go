@@ -396,13 +396,13 @@ func (r *goRegistry) waitForVersion(path, version string) {
 
 var gonosumdbLine = regexp.MustCompile(`go env -w GONOSUMDB=([^\s<]+)`)
 
-// noSumDB returns the GONOSUMDB value the status page's snippet sets.
+// noSumDB returns the GONOSUMDB value the setup guide sets.
 func (r *goRegistry) noSumDB() string {
 	r.t.Helper()
-	_, page := r.get("/")
+	_, page := r.get("/setup/go")
 	m := gonosumdbLine.FindStringSubmatch(page)
 	if m == nil {
-		r.t.Fatalf("status page has no GONOSUMDB line:\n%s", page)
+		r.t.Fatalf("setup guide has no GONOSUMDB line:\n%s", page)
 	}
 	return m[1]
 }
@@ -648,7 +648,7 @@ func TestMovedTagStillServed(t *testing.T) {
 	m := filepath.Join(r.repos, "acme", "m.git")
 	moved := r.commit(m, map[string]string{"m.go": "package m\n\nconst Version = \"moved\"\n"})
 	testutil.Git(t, m, "tag", "-f", "v1.0.0")
-	r.waitFor("/", moved) // listed under moved tags
+	r.waitFor("/status", moved) // listed under moved tags
 	d, err := r.client(true).download(modM + "@v1.0.0")
 	if err != nil {
 		t.Fatal(err)
