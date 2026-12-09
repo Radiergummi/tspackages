@@ -190,3 +190,11 @@ th { font-weight: 600; }
 .errors { max-width: 46rem; display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.5rem 1rem; }
 .errors dt { font-weight: 700; }
 .errors dd { margin: 0; }
+
+.facts-list { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.25rem 1rem; margin: 1.5rem 0; max-width: 46rem; }
+.facts-list dt { color: var(--muted); }
+.facts-list dd { margin: 0; overflow-wrap: anywhere; }
+main > h2 { margin-top: 2rem; }
+main > h3 { margin-top: 1rem; }
+.patterns { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.patterns li { padding: 0.125rem 0; }

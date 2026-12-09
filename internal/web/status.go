@@ -65,6 +65,7 @@ func New(o Options) *Web {
 func (w *Web) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", w.page(w.home))
 	mux.HandleFunc("GET /status", w.page(w.status))
+	mux.HandleFunc("GET /access", w.page(w.access))
 	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
 	mux.HandleFunc("GET /setup/{eco}", w.page(w.setup))
 	mux.HandleFunc("GET /assets/{file}", w.requireCaller(w.asset))
