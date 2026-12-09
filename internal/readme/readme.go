@@ -44,7 +44,9 @@ const maxTableCells = 200_000
 
 // Options rewrite relative references. A nil func, or one returning "",
 // drops the image or turns the link into plain text. The path they get is
-// slash-separated, cleaned and never leaves the readme's directory.
+// slash-separated and cleaned. An image's never leaves the readme's
+// directory. A link's may: it starts with "/" when written from the root and
+// with ".." when it climbs, for the resolver to place.
 type Options struct {
 	Image func(path string) string
 	Link  func(path string) string
@@ -220,7 +222,7 @@ func rewrite(clean []byte, o Options) string {
 	}
 	for _, a := range links {
 		href, ok := attr(a, "href")
-		target, relative := relativeTarget(href)
+		target, relative := linkTarget(href)
 		switch {
 		case !ok:
 			unwrap(a)
@@ -287,6 +289,22 @@ func relativeTarget(ref string) (target string, relative bool) {
 	}
 	// Cleaned as if rooted, so ".." stops at the top.
 	return strings.TrimPrefix(path.Clean("/"+u.Path), "/"), true
+}
+
+// linkTarget is relativeTarget for a link: the path is cleaned but not
+// confined, so a leading "/" or ".." stays.
+func linkTarget(ref string) (target string, relative bool) {
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil {
+		return "", true
+	}
+	if u.Scheme != "" || u.Host != "" {
+		return "", false
+	}
+	if u.Path == "" {
+		return "", true
+	}
+	return path.Clean(u.Path), true
 }
 
 func attr(n *html.Node, key string) (string, bool) {

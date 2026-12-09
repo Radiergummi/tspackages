@@ -25,17 +25,22 @@ type mintRequest struct {
 	Permissions  map[string]string `json:"permissions"`
 }
 
-// fakeGitHubAPI mints "ghs_minted" for installation 7 and records each request.
-func fakeGitHubAPI(t *testing.T) (Hooks, *config.Config, chan mintRequest) {
+// fakeGitHubAPI mints "ghs_minted" for installation 7 and records each
+// request. Anything else goes to other, if given.
+func fakeGitHubAPI(t *testing.T, other ...http.HandlerFunc) (Hooks, *config.Config, chan mintRequest) {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
-	reqs := make(chan mintRequest, 8)
+	reqs := make(chan mintRequest, 64)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/app/installations/7/access_tokens" {
+			if len(other) > 0 {
+				other[0](w, r)
+				return
+			}
 			http.NotFound(w, r)
 			return
 		}
@@ -68,7 +73,7 @@ func TestGitSourceUsesGitHubAppToken(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	s := config.Source{Name: "g", Type: "git", GitHubApp: true, Remotes: []string{"https://github.com/acme/schema.git"}}
-	ms, err := sourceMirrors(s, filepath.Join(t.TempDir(), "g"), t.TempDir(), mirrorSet{}, app, h, slog.New(slog.DiscardHandler))
+	ms, _, err := sourceMirrors(s, filepath.Join(t.TempDir(), "g"), t.TempDir(), mirrorSet{}, app, h, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

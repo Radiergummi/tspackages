@@ -27,3 +27,4 @@
 {{define "stale"}}{{if eq .Stale "loading"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s is still loading. Reload in a few seconds.</span></p>
 {{else if eq .Stale "failed"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s couldn't be refreshed, so it may be incomplete or out of date. <a href="/status">See the status page</a></span></p>
 {{end}}{{end}}
+{{define "link"}}{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}

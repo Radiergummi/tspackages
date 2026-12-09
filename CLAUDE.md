@@ -76,6 +76,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/flight` — per-key single-flight shared by the ecosystems.
 - `internal/githubapp` — GitHub App installation tokens: the RS256 app
   JWT, minting through `upstream`, caching until near expiry.
+- `internal/githubrepo` — what GitHub says about a git source's
+  repositories, for the web interface: fetched with ETags, kept in memory,
+  only for the repositories it was given.
 - `internal/lru` — in-memory cache bounded by total value size (rendered
   npm packuments, Maven metadata).
 - `internal/ecosystem/composer` — names, Composer version parsing (port of
@@ -131,7 +134,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - GitHub App tokens: a git source's are narrowed to its own repositories
   with `contents: read`; a `download_credentials` one is only for
   `api.github.com` and minted with `metadata: read` only, so upstream
-  metadata can't steer it to a private repository.
+  metadata can't steer it to a private repository. The web interface
+  reads repository data with a git source's token, for that source's
+  repositories only, never for a repository named by package metadata.
 - Upstream artifact bytes are verified against the declared hash before
   caching: the relay streams to clients while it hashes, commits to the
   cache only on a match, and breaks the client transfer on a mismatch. Whatever the declared hash, a dist whose sha256 differs from the

@@ -440,6 +440,10 @@ func TestReadmeIsTheMetadataDescription(t *testing.T) {
 		if err != nil || r.Name != c.file || string(r.Body) != c.body {
 			t.Errorf("%s %s: %q %q, %v", c.name, c.version, r.Name, r.Body, err)
 		}
+		// Where the description's file is in a repository isn't recorded.
+		if !r.Detached {
+			t.Errorf("%s %s: the description is not marked as detached", c.name, c.version)
+		}
 	}
 	for _, c := range []struct{ name, version string }{{"acme-bare", "1.0.0"}, {"acme-core", "9.9.9"}, {"acme-core", "not a version"}, {"acme-none", "1.0.0"}} {
 		if _, err := rs.Readme(ctx, c.name, c.version); !errors.Is(err, resolve.ErrNotFound) {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/radiergummi/tspackages/internal/authz"
 	"github.com/radiergummi/tspackages/internal/ecosystem"
+	"github.com/radiergummi/tspackages/internal/githubrepo"
 	"github.com/radiergummi/tspackages/internal/identity"
 	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/metrics"
@@ -41,13 +42,15 @@ type Web struct {
 	catalogTimeout time.Duration
 	snap           atomic.Pointer[snapshot]
 	// readmes holds rendered readmes by ecosystem, package, version and
-	// that version's content; readmeFiles the images each one shows.
+	// that version's content, and rendered release notes by their content;
+	// readmeFiles the images each readme shows.
 	readmes      *lru.Cache[template.HTML]
 	readmeFiles  *lru.Cache[map[string]bool]
 	rendering    singleflight.Group
 	renderSlot   chan struct{}
 	fileSlot     chan struct{}
 	renderBudget time.Duration
+	repo         func(remote string) (githubrepo.Repo, bool)
 
 	readyTimeout time.Duration
 }
@@ -70,12 +73,16 @@ type Options struct {
 	// Sections describe the ecosystems' parts of the page, in display order.
 	Sections []Section
 	Ready    func(ctx context.Context) error
+	// Repo returns what GitHub says about the repository behind a git
+	// source's remote, from memory. It is asked only for remotes the
+	// catalogs name as a package's origin; nil means no repository data.
+	Repo func(remote string) (githubrepo.Repo, bool)
 }
 
 // New returns the pages and probes.
 func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
-		ready: o.Ready, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
+		ready: o.Ready, repo: o.Repo, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
 	w.readmes = lru.New(32<<20, func(h template.HTML) int64 { return int64(len(h)) + 128 })
 	w.readmeFiles = lru.New(4<<20, func(files map[string]bool) int64 {
 		n := int64(128)

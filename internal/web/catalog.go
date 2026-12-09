@@ -88,6 +88,10 @@ type Catalog interface {
 type Readme struct {
 	Name string
 	Body []byte
+	// Detached says the body is not a file in the version's directory of
+	// its repository (a description kept in metadata, for one): its relative
+	// links have no file to point at.
+	Detached bool
 }
 
 // Readmes is implemented by a Catalog that can read a version's readme and

@@ -43,7 +43,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sizes and digests and where they came from. Package pages show the
   readme with its images: the file at the pinned commit for Composer and
   Go versions built from git, the one in the archive for uploaded Composer
-  and npm versions, the long description for PyPI. A package a device may not
+  and npm versions, the long description for PyPI. For packages built
+  from a `git` source with `github_app: true`, pages also show what GitHub
+  says about the repository (description, topics, last push, open issues
+  and pull requests, contributors), a version's release notes, and readme
+  links that lead to the file on GitHub at the version's commit; the
+  source's existing token is used and no further permission is needed. A package a device may not
   read answers like one that doesn't exist. `/setup/<ecosystem>` is a setup
   guide per configured ecosystem, with the registry's host filled in:
   point the client at the registry, add a package, publish one, use it in

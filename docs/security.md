@@ -91,7 +91,9 @@ tailnet. Read this before you deploy.
   installation reaches; keep it in a file (`${file:}`) readable by the service
   user only. Tokens for a git source are narrowed to that source's
   repositories with `contents: read`, and mint requests go through the same
-  allowlist and address checks as every upstream request.
+  allowlist and address checks as every upstream request. The web interface
+  reads those repositories' data from `api.github.com` with the same token
+  ([Web interface](#web-interface)).
 
 ## Git sources
 
@@ -466,9 +468,48 @@ whole only up to their caps. The caps:
   `export-ignore` leaves out, or one in a nested Go module. Whoever can
   push to the repository decides that.
   An absolute `https` one is loaded by the reader's browser from its host,
-  which then sees the reader's address (no `Referer`). That is the one
-  thing a page loads from another origin, and `img-src` is the only
-  directive that allows it; whoever writes a readme can use it to learn
+  which then sees the reader's address (no `Referer`). Such images and
+  contributor avatars are all a page loads from another origin, and
+  `img-src` is the only directive that allows it; whoever writes a readme can use it to learn
   who opens the page.
+- Repository data from GitHub: for a package built from a remote of a
+  `git` source with `github_app: true`, the package's page shows what
+  GitHub says about that repository: description, homepage, topics,
+  license, last push, whether it is archived, the open issue and pull
+  request count, the top five contributors, and on a version's page the
+  notes of the release of its tag. A package that another `git` source
+  builds from the same `https://github.com/...` remote shows it too.
+  - The repository is always the remote the operator configured. A
+    repository or homepage URL in a package's own metadata is shown as a
+    link and never looked up: otherwise whoever may publish one package
+    could read any repository the installation reaches through these
+    pages.
+  - The requests carry the source's own installation token: narrowed to
+    that source's repositories with `contents: read`, the same token its
+    mirrors fetch with. No other permission is requested. They go to
+    `api.github.com` only, through the allowlist and address checks of
+    every upstream request, for the configured repositories only: nothing
+    in an answer's body is followed. A redirect is followed only within
+    `api.github.com` and without the token, so a renamed private
+    repository reads as gone until its remote is updated.
+  - A background loop refreshes the data every ten minutes with conditional
+    requests and keeps it in memory. No page waits for GitHub or asks it
+    anything. Each response is size-bounded, and release notes are cut at
+    64KiB.
+  - Whoever may read a package of a repository sees that repository's
+    data, as they see its remote. In a repository of several packages that
+    includes the repository's description and contributors, but only the
+    release notes of the version's own tag.
+  - Release notes are Markdown and pass the same allowlist and bounds as
+    a readme. An absolute `https` image in them is loaded by the reader's
+    browser from its host, as in a readme. Everything else is shown as
+    text.
+  - Contributor avatars are loaded by the reader's browser from
+    `avatars.githubusercontent.com`, so GitHub sees the reader's address;
+    an avatar URL on any other host is dropped. A readme's relative links
+    become links to the file on GitHub at the version's commit.
+  - When GitHub can't be read, pages show what was read last, or no
+    repository data; `/status` reports a source after three failed
+    refreshes, by kind of failure and count, without a repository's name.
 - `/access` shows a caller their own login or tags, device name and rules,
   and those of no other caller.
