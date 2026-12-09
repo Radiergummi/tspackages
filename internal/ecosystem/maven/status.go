@@ -8,7 +8,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is Maven's part of the status page. A nil changed reports
+// StatusSection is Maven's part of the pages. A nil changed reports
 // nothing.
 func StatusSection(changed func() []ChangedFile) web.Section {
 	return web.Section{
@@ -18,64 +18,83 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 			group, artifact, _ := strings.Cut(name, ":")
 			return Match(pattern, Coords{Group: group, Artifact: artifact})
 		},
-		Snippets: []web.Snippet{
+		Client:   "Maven and Gradle",
+		Use:      Use,
+		Noun:     "package",
+		Language: "Java and Kotlin",
+		Summary:  "Resolve and deploy private artifacts with Maven and Gradle, without a server entry or credentials.",
+		Guide: []web.Step{
 			{
-				Intro: template.HTML("Maven (<code>~/.m2/settings.xml</code>). No <code>&lt;server&gt;</code> entry or credentials are needed. tspackages must be the only repository, so the mirror covers everything and the profile enables snapshots on it:"),
-				Code: "<settings>\n" +
-					"  <mirrors>\n" +
-					"    <mirror>\n" +
-					"      <id>tspackages</id>\n" +
-					"      <mirrorOf>*</mirrorOf>\n" +
-					"      <url>https://{{host}}/maven/</url>\n" +
-					"    </mirror>\n" +
-					"  </mirrors>\n" +
-					"  <profiles>\n" +
-					"    <profile>\n" +
-					"      <id>tspackages</id>\n" +
-					"      <repositories>\n" +
-					"        <repository>\n" +
-					"          <id>tspackages</id>\n" +
-					"          <url>https://{{host}}/maven/</url>\n" +
-					"          <snapshots><enabled>true</enabled></snapshots>\n" +
-					"        </repository>\n" +
-					"      </repositories>\n" +
-					"    </profile>\n" +
-					"  </profiles>\n" +
-					"  <activeProfiles>\n" +
-					"    <activeProfile>tspackages</activeProfile>\n" +
-					"  </activeProfiles>\n" +
-					"</settings>",
+				Title: "Point Maven or Gradle at this registry",
+				Intro: template.HTML("The registry has to be the only repository: both clients try the next repository after a 403. No <code>&lt;server&gt;</code> entry and no <code>credentials</code> block is needed. In Maven the mirror covers everything, and the profile enables snapshots on it."),
+				Code: []web.Code{
+					{Label: "Maven", File: "~/.m2/settings.xml", Lang: "xml", Text: "<settings>\n" +
+						"  <mirrors>\n" +
+						"    <mirror>\n" +
+						"      <id>tspackages</id>\n" +
+						"      <mirrorOf>*</mirrorOf>\n" +
+						"      <url>https://{{host}}/maven/</url>\n" +
+						"    </mirror>\n" +
+						"  </mirrors>\n" +
+						"  <profiles>\n" +
+						"    <profile>\n" +
+						"      <id>tspackages</id>\n" +
+						"      <repositories>\n" +
+						"        <repository>\n" +
+						"          <id>tspackages</id>\n" +
+						"          <url>https://{{host}}/maven/</url>\n" +
+						"          <snapshots><enabled>true</enabled></snapshots>\n" +
+						"        </repository>\n" +
+						"      </repositories>\n" +
+						"    </profile>\n" +
+						"  </profiles>\n" +
+						"  <activeProfiles>\n" +
+						"    <activeProfile>tspackages</activeProfile>\n" +
+						"  </activeProfiles>\n" +
+						"</settings>"},
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "repositories {\n" +
+						"    maven { url = uri(\"https://{{host}}/maven/\") }\n" +
+						"}"},
+				},
 			},
 			{
-				Intro: template.HTML("Maven deploy (<code>pom.xml</code>). CI needs <code>maven:</code> read and write grants, and no <code>&lt;server&gt;</code> entry:"),
-				Code: "<distributionManagement>\n" +
-					"  <repository>\n" +
-					"    <id>tspackages</id>\n" +
-					"    <url>https://{{host}}/maven/</url>\n" +
-					"  </repository>\n" +
-					"  <snapshotRepository>\n" +
-					"    <id>tspackages</id>\n" +
-					"    <url>https://{{host}}/maven/</url>\n" +
-					"  </snapshotRepository>\n" +
-					"</distributionManagement>",
+				Title: "Add a package",
+				Code: []web.Code{
+					{Label: "Maven", File: "pom.xml", Lang: "xml", Text: "<dependency>\n" +
+						"  <groupId>com.example</groupId>\n" +
+						"  <artifactId>library</artifactId>\n" +
+						"  <version>1.0.0</version>\n" +
+						"</dependency>"},
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "dependencies {\n" +
+						"    implementation(\"com.example:library:1.0.0\")\n" +
+						"}"},
+				},
 			},
 			{
-				Intro: template.HTML("Gradle (<code>build.gradle.kts</code>). No <code>credentials</code> block is needed. Use tspackages as the only repository:"),
-				Code: "repositories {\n" +
-					"    maven { url = uri(\"https://{{host}}/maven/\") }\n" +
-					"}",
+				Title: "Publish a package",
+				Intro: template.HTML("Name the registry as the deploy target, then run <code>mvn deploy</code> or <code>gradle publish</code>. Release files can't be replaced once deployed."),
+				Code: []web.Code{
+					{Label: "Maven", File: "pom.xml", Lang: "xml", Text: "<distributionManagement>\n" +
+						"  <repository>\n" +
+						"    <id>tspackages</id>\n" +
+						"    <url>https://{{host}}/maven/</url>\n" +
+						"  </repository>\n" +
+						"  <snapshotRepository>\n" +
+						"    <id>tspackages</id>\n" +
+						"    <url>https://{{host}}/maven/</url>\n" +
+						"  </snapshotRepository>\n" +
+						"</distributionManagement>"},
+					{Label: "Gradle", File: "build.gradle.kts", Lang: "kotlin", Text: "publishing {\n" +
+						"    repositories {\n" +
+						"        maven { url = uri(\"https://{{host}}/maven/\") }\n" +
+						"    }\n" +
+						"}"},
+				},
 			},
 			{
-				Intro: template.HTML("Gradle publish (<code>build.gradle.kts</code>):"),
-				Code: "publishing {\n" +
-					"    repositories {\n" +
-					"        maven { url = uri(\"https://{{host}}/maven/\") }\n" +
-					"    }\n" +
-					"}",
-			},
-			{
-				Intro: template.HTML("Gradle plugins (<code>settings.gradle.kts</code>). Plugins resolve through the Gradle plugin portal, so keep it and send your private groups to tspackages only. Replace <code>com.example</code> with your own group:"),
-				Code: "pluginManagement {\n" +
+				Title: "Resolve Gradle plugins",
+				Intro: template.HTML("Plugins resolve through the Gradle plugin portal, so keep it and send your own groups to this registry only. Replace <code>com.example</code> with your group."),
+				Code: []web.Code{{File: "settings.gradle.kts", Lang: "kotlin", Text: "pluginManagement {\n" +
 					"    repositories {\n" +
 					"        exclusiveContent {\n" +
 					"            forRepository { maven { url = uri(\"https://{{host}}/maven/\") } }\n" +
@@ -83,7 +102,11 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 					"        }\n" +
 					"        gradlePluginPortal()\n" +
 					"    }\n" +
-					"}",
+					"}"}},
+			},
+			{
+				Title: "Use it in CI",
+				Intro: web.CIIntro + " A deploy reads as well as writes: both clients fetch the metadata before they upload, so the runner's tag needs a read and a write rule for its own packages.",
 			},
 		},
 		Tables: []web.Table{

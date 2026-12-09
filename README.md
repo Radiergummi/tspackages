@@ -91,7 +91,7 @@ the first claiming source.
 
 | Type | Keys | Does |
 |------|------|------|
-| `git` | `remotes`, `branches`, `ssh_key`, `known_hosts`, `token`, `poll_interval` | Tags become versions, allowlisted branches become `dev-*`. Dist zips are built with `git archive` and kept. Package names come from each repo's `composer.json`. |
+| `git` | `remotes`, `branches`, `ssh_key`, `known_hosts`, `token`, `github_app`, `poll_interval` | Tags become versions, allowlisted branches become `dev-*`. Dist zips are built with `git archive` and kept. Package names come from each repo's `composer.json`. |
 | `storage` | `store`, `claims` | Hosts uploaded dist zips on the named store. |
 | `registry` | `url` (`https://` only), `fetch_hosts`, `credentials`, `download_credentials`, `metadata_ttl` | Pass-through to an upstream (Packagist). Dist URLs are rewritten to this server. |
 
@@ -124,7 +124,7 @@ under two spellings.
 
 | Type | Keys | Does |
 |------|------|------|
-| `git` | `remotes`, `tags`, `ssh_key`, `known_hosts`, `token`, `poll_interval` | Each tag is a release point: every package found at the tagged commit is released at the version its `pyproject.toml` declares, as an sdist tspackages generates (no build runs on the server). |
+| `git` | `remotes`, `tags`, `ssh_key`, `known_hosts`, `token`, `github_app`, `poll_interval` | Each tag is a release point: every package found at the tagged commit is released at the version its `pyproject.toml` declares, as an sdist tspackages generates (no build runs on the server). |
 | `storage` | `store`, `claims` | Hosts wheels and sdists uploaded with `twine` or `uv publish`. |
 | `registry` | `url` (`https://`, ending in `/simple/`), `fetch_hosts`, `credentials`, `download_credentials`, `metadata_ttl` | Pass-through to a JSON simple API index (`pypi.org`). |
 | `github` | `url`, `app_id`, `installation_id`, `private_key`, `poll_interval`, `claims`, `fetch_hosts` (GitHub Enterprise Server only) | Serves the wheels and sdists attached to published GitHub releases, through a GitHub App. Nothing is hosted by tspackages. |
@@ -329,7 +329,109 @@ file and checks the ones clients upload. Deleting answers `405`. See
 [docs/operations.md](docs/operations.md#maven) for deploys, SNAPSHOT
 versions and Gradle plugins.
 
+## App installation tokens
+
+Instead of a token, git sources and downloads from `api.github.com` can use
+a GitHub App's installation tokens, which tspackages mints and renews
+itself (they last an hour):
+
+```yaml
+github_app:
+  client_id: Iv23li...                       # or the numeric App ID
+  installation_id: 12345678
+  private_key: ${file:/run/secrets/github_app_private_key}
+ecosystems:
+  composer:
+    sources:
+      - name: private
+        type: git
+        claims: ["acme/sdk"]
+        remotes: [https://github.com/acme/sdk.git]
+        github_app: true
+      - name: packagist
+        type: registry
+        url: https://repo.packagist.org
+        fetch_hosts: [repo.packagist.org, api.github.com, codeload.github.com]
+        download_credentials:
+          api.github.com: {github_app: true}
+```
+
+- A `git` source with `github_app: true` fetches with tokens narrowed to its
+  own repositories and `contents: read`. Its remotes must be
+  `https://github.com/<owner>/<repository>`, all of one owner (the
+  installation's account), and it takes no `token` or `ssh_key`.
+- `api.github.com: {github_app: true}` in `download_credentials` sends tokens
+  that may read `metadata` only: public repositories at the App's rate limit,
+  never a private one, whatever URL the upstream's metadata names. It is only
+  allowed for `api.github.com`.
+- The App needs `Contents: read` (and the `Metadata: read` every App has),
+  installed on the repositories the git sources name.
+- For packages of a `github_app: true` source, the web interface shows
+  what GitHub says about the repository: description, topics, last push,
+  open issues and pull requests, contributors, and each version's release
+  notes. It needs no further permission.
+
+## Serving a Tailscale service
+
+With `tailscale.service`, tspackages serves a
+[Tailscale Service](https://tailscale.com/kb/1552/tailscale-services)
+instead of its node's own name:
+
+```yaml
+tailscale:
+  hostname: registry-host        # not the Service's name: MagicDNS would resolve the node for it
+  state_dir: /var/lib/tspackages/tailscale
+  tags: [tag:registry]           # a Service host must be a tagged node
+  service: svc:registry          # clients use https://registry.<tailnet>.ts.net
+```
+
+Clients reach the Service's address whichever node hosts it, so the node can
+be ephemeral and move between hosts (with an OAuth client secret,
+`?ephemeral=true`); only the git mirrors and the cache are lost with it.
+tsnet terminates TLS for the Service's name and opens each connection with a
+PROXY protocol header naming the caller, and tspackages runs its WhoIs lookup
+on that address against its own node, as without a Service. A connection
+without a header naming a caller isn't served. The tailnet policy must define
+the Service with `tcp:443` and approve the node's tag as its host; see
+[docs/operations.md](docs/operations.md#serving-a-tailscale-service).
+
+## Web interface
+
+Open `https://registry.<tailnet>.ts.net/` in a browser on a tailnet device
+that has at least one rule:
+
+- `/` lists the private packages the device may read: what the `git` and
+  `storage` sources serve, per ecosystem, with a search over names,
+  descriptions and keywords. Public packages from `registry` sources aren't
+  listed.
+- A package's page shows how to add it, its readme, its versions, what it
+  requires and which packages here require it. Maven artifacts have no
+  readme. A package built from a repository the
+  [GitHub App](#app-installation-tokens) reads also shows that repository:
+  last push, open issues and pull requests, contributors, topics, and
+  release notes per version. A version's page shows its files with
+  their sizes and digests, and where they came from: the remote, tag and
+  commit, or who published them from which device.
+- `/setup/<ecosystem>` is a step-by-step guide per configured ecosystem,
+  with this registry's host filled in: point the client at the registry,
+  add a package, publish one, use it in CI.
+- `/access` shows who the registry takes the device for and which names it
+  may read and publish.
+- `/status` shows each source's health and what the registry noticed:
+  moved tags, name conflicts, upstream files that changed.
+
+A device sees only what its rules let it read. A package it may not read
+answers like one that doesn't exist, and is left out of every list, count
+and search result. A newly published version shows within a minute.
+
+The pages work without JavaScript. With it, code blocks get a copy button,
+guides remember which client you use, and search shows results while you
+type.
+
 ## Client setup
+
+The setup guides in the web interface show the same configuration with the
+registry's host filled in.
 
 ### Composer
 
@@ -399,7 +501,7 @@ already published under another spelling.
 
 ```sh
 go env -w GOPROXY=https://registry.<tailnet>.ts.net/go
-go env -w GONOSUMDB=github.com/acme      # the status page prints the value
+go env -w GONOSUMDB=github.com/acme      # /setup/go prints the value
 go env -u GOPRIVATE GONOPROXY
 ```
 
@@ -407,7 +509,7 @@ go env -u GOPRIVATE GONOPROXY
   `404` for a private module would fall through to VCS after `,direct`, and
   after `|` every error would.
 - `GONOSUMDB` lists the `git` sources' claims and module paths; copy the
-  value from the status page. Without it, the go command's checksum lookup
+  value from the setup guide at `/setup/go`. Without it, the go command's checksum lookup
   for a private module answers `404` with `is private: add it to GONOSUMDB`,
   and the download fails. Private paths never reach sum.golang.org.
 - Unset `GOPRIVATE`: it is the default for `GONOPROXY` and `GONOSUMDB`, and
@@ -455,8 +557,9 @@ repositories {
 ```
 
 Neither needs a `<server>` entry or a `credentials` block, for reading or
-deploying. The status page shows the full snippets, including SNAPSHOT
-consumers, `distributionManagement` and Gradle's `publishing`; see also
+deploying. The setup guide at `/setup/maven` has the full configuration,
+including SNAPSHOT consumers, `distributionManagement` and Gradle's
+`publishing`; see also
 [docs/operations.md](docs/operations.md#maven).
 
 ## Tailnet policy

@@ -1,14 +1,13 @@
 package pypi
 
 import (
-	"html/template"
 	"time"
 
 	"github.com/radiergummi/tspackages/internal/metrics"
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is PyPI's part of the status page. Nil conflicts or skipped
+// StatusSection is PyPI's part of the pages. Nil conflicts or skipped
 // report nothing; github lists the github sources, whose names, skipped
 // assets, withheld and changed files get tables of their own. PyPI pins no
 // tags, so it has no moved-tag mapping.
@@ -17,21 +16,41 @@ func StatusSection(conflicts func() []Conflict, skipped func() []Skipped, github
 		Ecosystem: "pypi",
 		Title:     "PyPI",
 		Match:     Match,
-		Snippets: []web.Snippet{
+		Use:       Use,
+		// Rules match the PEP 503 name; an invalid one matches nothing.
+		Key: func(name string) string {
+			n, _ := Normalize(name)
+			return n
+		},
+		Client:   "pip and uv",
+		Noun:     "package",
+		Language: "Python",
+		Summary:  "Install and publish private Python packages with pip, uv and twine, without index credentials.",
+		Guide: []web.Step{
 			{
-				Intro: template.HTML("pip (<code>pip.conf</code>):"),
-				Code:  "[global]\nindex-url = https://{{host}}/pypi/simple/",
+				Title: "Point pip or uv at this registry",
+				Intro: "Use this registry as the only index. Don't add it as an extra index next to PyPI: an installer that asks two indexes for one name can be handed the wrong package.",
+				Code: []web.Code{
+					{Label: "pip", File: "pip.conf", Lang: "ini", Text: "[global]\nindex-url = https://{{host}}/pypi/simple/"},
+					{Label: "uv", File: "pyproject.toml", Lang: "toml", Text: "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true"},
+				},
 			},
 			{
-				Intro: template.HTML("uv (<code>pyproject.toml</code> or <code>uv.toml</code>):"),
-				Code:  "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true",
+				Title: "Add a package",
+				Code: []web.Code{
+					{Label: "pip", Text: "pip install <name>"},
+					{Label: "uv", Text: "uv add <name>"},
+				},
 			},
-			{Intro: "Don't add PyPI as an extra index: tspackages already passes public packages through."},
 			{
-				Intro: "Upload:",
-				Code: "uv publish --publish-url https://{{host}}/pypi/legacy/ --username x --password x dist/*\n" +
-					"twine upload --repository-url https://{{host}}/pypi/legacy/ -u x -p x dist/*",
+				Title: "Publish a package",
+				Intro: "A package built from a git repository needs no upload: tag a commit. Otherwise upload the built files. The user name and password are placeholders; the registry ignores them. A published file can't be replaced.",
+				Code: []web.Code{
+					{Label: "uv", Text: "uv publish --publish-url https://{{host}}/pypi/legacy/ --username x --password x dist/*"},
+					{Label: "twine", Text: "twine upload --repository-url https://{{host}}/pypi/legacy/ -u x -p x dist/*"},
+				},
 			},
+			{Title: "Use it in CI", Intro: web.CIIntro},
 		},
 		Tables: []web.Table{
 			{

@@ -45,6 +45,13 @@ type Options struct {
 	SSHKeyPath     string
 	KnownHostsPath string
 	Token          string
+	// Tokens, instead of Token, supplies a token that may change between
+	// commands, such as a GitHub App installation token. It is asked only for
+	// commands that reach the remote. TokenSourceID names what it hands out
+	// tokens for (an App installation, say), in place of the token itself in
+	// the mirror directory's name; it is required with Tokens.
+	Tokens        TokenSource
+	TokenSourceID string
 
 	// Logger receives warnings; nil means slog.Default() as of New.
 	Logger *slog.Logger
@@ -52,6 +59,11 @@ type Options struct {
 	// AllowFileRemotesForTesting permits file:// URLs and local paths as
 	// remotes. Tests only; never set from configuration.
 	AllowFileRemotesForTesting bool
+}
+
+// TokenSource returns the token for the next command that reaches the remote.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
 }
 
 // Ref is a tag or branch pointing at a commit.
@@ -136,7 +148,12 @@ func New(o Options) (*Mirror, error) {
 		o.Logger = slog.Default()
 	}
 	identity := o.SSHKeyPath
-	if o.Token != "" {
+	switch {
+	case o.Tokens != nil && (o.TokenSourceID == "" || o.Token != ""):
+		return nil, errors.New("gitmirror: a token source needs a TokenSourceID and no Token")
+	case o.Tokens != nil:
+		identity = "tokens:" + o.TokenSourceID
+	case o.Token != "":
 		t := sha256.Sum256([]byte(o.Token))
 		identity = hex.EncodeToString(t[:])
 	}
@@ -478,7 +495,7 @@ func (m *Mirror) moduleArchiveCmd(commit, subdir string) (args, env []string) {
 	if subdir != "" {
 		args = append(args, "--", subdir)
 	}
-	return args, append(m.env(), "GIT_ATTR_NOSYSTEM=1")
+	return args, append(m.env(m.opts.Token), "GIT_ATTR_NOSYSTEM=1")
 }
 
 // scratchDir is the module-archive scratch repository of this mirror.
@@ -561,7 +578,7 @@ func (m *Mirror) ArchiveModuleZip(ctx context.Context, commit, subdir string, w 
 	}
 	args, env := m.moduleArchiveCmd(commit, subdir)
 	fw := &failWriter{w: w}
-	_, err = m.gitEnv(ctx, dir, env, nil, fw, args...)
+	_, err = m.gitEnv(ctx, dir, env, m.opts.Token, nil, fw, args...)
 	switch {
 	case err == nil:
 		return nil
@@ -600,11 +617,27 @@ func (e *gitError) Unwrap() error { return e.err }
 // discovery). With a non-nil stdout writer the output is streamed there and
 // the returned bytes are nil.
 func (m *Mirror) git(ctx context.Context, gitDir string, stdin io.Reader, stdout io.Writer, args ...string) ([]byte, error) {
-	return m.gitEnv(ctx, gitDir, m.env(), stdin, stdout, args...)
+	token := m.opts.Token
+	if m.opts.Tokens != nil && reachesRemote(args) {
+		var err error
+		if token, err = m.opts.Tokens.Token(ctx); err != nil {
+			return nil, fmt.Errorf("gitmirror: token for %s: %w", subcommand(args), err)
+		}
+	}
+	return m.gitEnv(ctx, gitDir, m.env(token), token, stdin, stdout, args...)
+}
+
+// reachesRemote reports whether the git command in args contacts the remote.
+func reachesRemote(args []string) bool {
+	switch subcommand(args) {
+	case "fetch", "ls-remote":
+		return true
+	}
+	return false
 }
 
 // gitEnv is git with an explicit environment.
-func (m *Mirror) gitEnv(ctx context.Context, gitDir string, env []string, stdin io.Reader, stdout io.Writer, args ...string) ([]byte, error) {
+func (m *Mirror) gitEnv(ctx context.Context, gitDir string, env []string, token string, stdin io.Reader, stdout io.Writer, args ...string) ([]byte, error) {
 	fileAllow := "never"
 	if m.opts.AllowFileRemotesForTesting {
 		fileAllow = "always"
@@ -619,6 +652,9 @@ func (m *Mirror) gitEnv(ctx context.Context, gitDir string, env []string, stdin 
 		"-c", "http.lowSpeedLimit=1000",
 		"-c", "http.lowSpeedTime=60",
 		"-c", "core.hooksPath=/dev/null",
+		// With GIT_ATTR_NOSYSTEM, only the repository's own attributes
+		// apply, so archive bytes don't depend on the host.
+		"-c", "core.attributesFile=/dev/null",
 		"-c", "credential.helper=",
 		"-c", "gc.auto=0",
 		"-c", "maintenance.auto=false",
@@ -657,7 +693,7 @@ func (m *Mirror) gitEnv(ctx context.Context, gitDir string, env []string, stdin 
 		kill.Stop() // git has exited; do not signal a group id that may be reused
 	}
 	if err != nil {
-		return nil, &gitError{args: subcommand(args), err: err, stderr: m.redact(errBuf.String())}
+		return nil, &gitError{args: subcommand(args), err: err, stderr: redact(token, errBuf.String())}
 	}
 	return out.Bytes(), nil
 }
@@ -675,7 +711,8 @@ func subcommand(args []string) string {
 	return ""
 }
 
-func (m *Mirror) env() []string {
+// env is the environment of a git command authenticating with token ("" for none).
+func (m *Mirror) env(token string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") {
@@ -686,15 +723,16 @@ func (m *Mirror) env() []string {
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_ATTR_NOSYSTEM=1",
 		"GIT_LITERAL_PATHSPECS=1", // repository paths carry no ":" magic or globs
 		"LC_ALL=C",
 		"LANGUAGE=",
 	)
-	if m.opts.Token != "" {
+	if token != "" {
 		env = append(env,
 			"GIT_CONFIG_COUNT=1",
 			"GIT_CONFIG_KEY_0=http.extraHeader",
-			"GIT_CONFIG_VALUE_0=Authorization: Basic "+m.basic(),
+			"GIT_CONFIG_VALUE_0=Authorization: Basic "+basic(token),
 		)
 	}
 	if m.opts.SSHKeyPath != "" || m.opts.KnownHostsPath != "" {
@@ -710,15 +748,16 @@ func (m *Mirror) env() []string {
 	return env
 }
 
-func (m *Mirror) basic() string {
-	return base64.StdEncoding.EncodeToString([]byte("x-access-token:" + m.opts.Token))
+func basic(token string) string {
+	return base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 }
 
-func (m *Mirror) redact(s string) string {
-	if m.opts.Token == "" {
+// redact replaces token, raw and as the Basic credential, in s.
+func redact(token, s string) string {
+	if token == "" {
 		return s
 	}
-	return strings.NewReplacer(m.basic(), "***", m.opts.Token, "***").Replace(s)
+	return strings.NewReplacer(basic(token), "***", token, "***").Replace(s)
 }
 
 // TreeEntry is one entry of a recursive tree listing. Type is "blob" for
@@ -777,6 +816,54 @@ func (m *Mirror) ListTree(ctx context.Context, commit, dir string) ([]TreeEntry,
 	}
 	tp := &treeParser{}
 	_, err := m.git(ctx, m.dir, nil, tp, args...)
+	if tp.err != nil {
+		return nil, tp.err // git died of the closed pipe; the cause is ours
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(tp.buf) > 0 {
+		return nil, fmt.Errorf("gitmirror: unexpected ls-tree output %q", tp.buf)
+	}
+	return tp.entries, nil
+}
+
+// ListDir lists what is directly in dir ("" = the root) at commit: files,
+// symlinks, submodules and directories, with paths from the repository root.
+// A dir that isn't a directory there has nothing. It is bounded as ListTree
+// is.
+func (m *Mirror) ListDir(ctx context.Context, commit, dir string) ([]TreeEntry, error) {
+	if dir == "" {
+		return m.lsTree(ctx, commit)
+	}
+	if err := checkPath(dir); err != nil {
+		return nil, err
+	}
+	return m.lsTree(ctx, commit, "--", dir+"/")
+}
+
+// Entry returns the tree entry at path p of commit, and whether there is
+// one. A path through a symlink or a file has none.
+func (m *Mirror) Entry(ctx context.Context, commit, p string) (TreeEntry, bool, error) {
+	if err := checkPath(p); err != nil {
+		return TreeEntry{}, false, err
+	}
+	entries, err := m.lsTree(ctx, commit, "--", p)
+	for _, e := range entries {
+		if e.Path == p {
+			return e, true, nil
+		}
+	}
+	return TreeEntry{}, false, err
+}
+
+// lsTree lists one level of commit's tree: the root, or what paths names.
+func (m *Mirror) lsTree(ctx context.Context, commit string, paths ...string) ([]TreeEntry, error) {
+	if err := checkCommit(commit); err != nil {
+		return nil, err
+	}
+	tp := &treeParser{}
+	_, err := m.git(ctx, m.dir, nil, tp, append([]string{"ls-tree", "-z", "--full-tree", commit}, paths...)...)
 	if tp.err != nil {
 		return nil, tp.err // git died of the closed pipe; the cause is ours
 	}

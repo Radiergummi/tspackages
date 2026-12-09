@@ -2,6 +2,7 @@ package web
 
 import (
 	"html/template"
+	"strconv"
 	"strings"
 
 	"github.com/radiergummi/tspackages/internal/authz"
@@ -35,22 +36,29 @@ type Table struct {
 	Rows    func() []Row
 }
 
-// Snippet is a client-configuration hint. Intro is trusted HTML and must be
-// built only from server-side strings, never request data. Code is plain
-// text, shown in a pre block when not empty; "{{host}}" in it is replaced
-// with the request host before the text is escaped.
-type Snippet struct {
-	Intro template.HTML
-	Code  string
-}
-
-// Section is one ecosystem's part of the status page. It is shown when an
+// Section is one ecosystem's part of the pages. It is shown when an
 // ecosystem of the same name is mounted.
 type Section struct {
 	Ecosystem string
-	Title     string        // h2
+	Title     string        // "Composer", "PyPI"
+	Client    string        // the clients its guide is for: "Composer", "pip and uv"
+	Noun      string        // what it serves, singular: "package", "module"
+	Language  string        // the language its packages are for: "PHP"
+	Summary   string        // one sentence on what its setup guide gets the reader
 	Match     authz.Matcher // matches the ecosystem's package names against capability rules
-	Snippets  []Snippet
+	Guide     []Step        // the setup guide, in order
+	// Catalog lists what the ecosystem's git and storage sources serve; nil:
+	// the ecosystem lists nothing.
+	Catalog Catalog
+	// Key maps a package name to the form capability rules match; nil
+	// lowercases it.
+	Key func(name string) string
+	// Use returns the blocks that add version of a package to a project, one
+	// per client; nil shows none.
+	Use func(name, version string) []Code
+	// Shadowed names a registry source that is asked before the source that
+	// serves the package with this key, or ""; nil: none ever is.
+	Shadowed func(key string) string
 	// MovedPackage names the package a moved tag's remote declares, so the
 	// page shows the tag only to callers allowed to read that package. Nil:
 	// the ecosystem pins nothing and its moved tags are hidden.
@@ -62,15 +70,11 @@ type Section struct {
 
 type (
 	sectionView struct {
-		Title    string
-		Snippets []snippetView
-		Tables   []tableView // level 3
-	}
-	snippetView struct {
-		Intro template.HTML
-		Code  string
+		Title  string
+		Tables []tableView // level 3
 	}
 	tableView struct {
+		ID      string // of the heading that names the table
 		Level   int
 		Title   string
 		Intro   string
@@ -91,21 +95,20 @@ func (s Section) readable(c identity.Caller, pkgs []string) bool {
 	return false
 }
 
-func (s Section) view(c identity.Caller, host string) sectionView {
+func (s Section) view(c identity.Caller) sectionView {
 	v := sectionView{Title: s.Title}
-	for _, sn := range s.Snippets {
-		v.Snippets = append(v.Snippets, snippetView{Intro: sn.Intro, Code: strings.ReplaceAll(sn.Code, "{{host}}", host)})
-	}
-	for _, t := range s.Tables {
+	for i, t := range s.Tables {
 		if t.Level == 3 {
-			v.Tables = append(v.Tables, s.tableView(c, t))
+			v.Tables = append(v.Tables, s.tableView(c, i))
 		}
 	}
 	return v
 }
 
-func (s Section) tableView(c identity.Caller, t Table) tableView {
-	v := tableView{Level: t.Level, Title: t.Title, Intro: t.Intro, Empty: t.Empty, Columns: t.Columns}
+// tableView is the section's i-th table as the caller may see it.
+func (s Section) tableView(c identity.Caller, i int) tableView {
+	t := s.Tables[i]
+	v := tableView{ID: "t-" + s.Ecosystem + "-" + strconv.Itoa(i), Level: t.Level, Title: t.Title, Intro: t.Intro, Empty: t.Empty, Columns: t.Columns}
 	if t.Rows == nil {
 		return v
 	}
@@ -131,4 +134,19 @@ func (c Cell) html() template.HTML {
 		}
 	}
 	return template.HTML(strings.Join(parts, "<br>")) //nolint:gosec // every line is escaped above
+}
+
+// mounted returns the sections whose ecosystem is mounted, in display order.
+func (w *Web) mounted() []Section {
+	names := map[string]bool{}
+	for _, e := range w.eco {
+		names[e.Name()] = true
+	}
+	var out []Section
+	for _, s := range w.sections {
+		if names[s.Ecosystem] {
+			out = append(out, s)
+		}
+	}
+	return out
 }

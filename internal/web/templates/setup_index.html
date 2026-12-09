@@ -1,0 +1,6 @@
+{{define "content"}}<h1>Setup</h1>
+{{if .Data.Guides}}<ul class="cards guides">
+{{range .Data.Guides}}<li class="card"><a href="/setup/{{.Ecosystem}}">{{template "logo" .Ecosystem}}<span class="card-title">{{.Client}}</span>{{if .Language}}<span class="lang">{{.Language}}</span>{{end}}{{if .Summary}}<span class="card-text">{{.Summary}}</span>{{end}}</a></li>
+{{end}}</ul>
+{{else}}<p class="lede">No ecosystem is configured on this registry.</p>
+{{end}}{{end}}

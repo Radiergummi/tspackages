@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
@@ -18,7 +19,10 @@ import (
 )
 
 type Config struct {
-	Tailscale  Tailscale            `yaml:"tailscale"`
+	Tailscale Tailscale `yaml:"tailscale"`
+	// GitHubApp, if set, is the GitHub App whose installation tokens git
+	// sources and download_credentials with github_app: true use.
+	GitHubApp  *GitHubApp           `yaml:"github_app"`
 	Storage    Storage              `yaml:"storage"`
 	Limits     Limits               `yaml:"limits"`
 	Ecosystems map[string]Ecosystem `yaml:"ecosystems"`
@@ -35,6 +39,9 @@ type Tailscale struct {
 	StateDir   string   `yaml:"state_dir"`
 	Capability string   `yaml:"capability"`
 	Tags       []string `yaml:"tags"`
+	// Service, if set, is the Tailscale Service (svc:<name>) to serve on
+	// instead of the node's own name.
+	Service string `yaml:"service"`
 }
 
 type StoreConfig struct {
@@ -93,14 +100,18 @@ type Ecosystem struct {
 }
 
 type Source struct {
-	Name                string                `yaml:"name"`
-	Type                string                `yaml:"type"` // "git", "storage", "registry" or "github"
-	Claims              []string              `yaml:"claims"`
-	Remotes             []string              `yaml:"remotes"`
-	Branches            []string              `yaml:"branches"`
-	SSHKey              string                `yaml:"ssh_key"`
-	KnownHosts          string                `yaml:"known_hosts"`
-	Token               string                `yaml:"token"`
+	Name       string   `yaml:"name"`
+	Type       string   `yaml:"type"` // "git", "storage", "registry" or "github"
+	Claims     []string `yaml:"claims"`
+	Remotes    []string `yaml:"remotes"`
+	Branches   []string `yaml:"branches"`
+	SSHKey     string   `yaml:"ssh_key"`
+	KnownHosts string   `yaml:"known_hosts"`
+	Token      string   `yaml:"token"`
+	// GitHubApp authenticates a git source's https://github.com remotes with
+	// installation tokens of the top-level github_app, each narrowed to the
+	// source's repositories with contents: read.
+	GitHubApp           bool                  `yaml:"github_app"`
 	Store               string                `yaml:"store"`
 	URL                 string                `yaml:"url"`
 	FetchHosts          []string              `yaml:"fetch_hosts"`
@@ -157,6 +168,32 @@ type Credential struct {
 	Bearer   string `yaml:"bearer"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
+	// GitHubApp sends an installation token of the GitHub App that may read
+	// metadata only: public repositories, at the App's rate limit.
+	GitHubApp bool `yaml:"github_app"`
+}
+
+// GitHubApp is one installation of a GitHub App.
+type GitHubApp struct {
+	// ClientID is the App's client ID (or its numeric App ID).
+	ClientID       string `yaml:"client_id"`
+	InstallationID int64  `yaml:"installation_id"`
+	// PrivateKey is the App's PEM private key; use ${file:}.
+	PrivateKey string `yaml:"private_key"`
+}
+
+// GitHubRepository returns "owner/name" for an https://github.com/<owner>/<name>
+// remote (with or without .git), or "" for anything else.
+func GitHubRepository(remote string) string {
+	u, err := url.Parse(remote)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") || u.User != nil || u.RawQuery != "" {
+		return ""
+	}
+	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+	if len(parts) != 2 || parts[0] == "" || strings.TrimSuffix(parts[1], ".git") == "" {
+		return ""
+	}
+	return parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")
 }
 
 // ByteSize is a size in bytes. YAML accepts plain integers or an integer

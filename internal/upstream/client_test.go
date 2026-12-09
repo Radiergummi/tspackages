@@ -565,6 +565,108 @@ func TestOpenWithHeader(t *testing.T) {
 	}
 }
 
+// Post checks the URL like Get and sends only the headers it is given: the
+// stored credentials of the host are not added.
+func TestPostAllowlistAndHeaders(t *testing.T) {
+	var gotAuth, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	denied := testClient(Options{FetchHosts: []string{"example.com"}})
+	if _, err := denied.Post(context.Background(), srv.URL+"/x", http.Header{}, []byte("{}")); !errors.Is(err, ErrHostNotAllowed) {
+		t.Fatalf("err = %v, want ErrHostNotAllowed", err)
+	}
+
+	c := testClient(Options{FetchHosts: []string{"127.0.0.1"}, Credentials: map[string]config.Credential{host: {Bearer: "stored"}}})
+	resp, err := c.Post(context.Background(), srv.URL+"/x", http.Header{"Authorization": {"Bearer jwt"}}, []byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if gotAuth != "Bearer jwt" || gotBody != `{"a":1}` {
+		t.Fatalf("server got auth %q, body %q", gotAuth, gotBody)
+	}
+}
+
+type tokens struct {
+	tok string
+	err error
+}
+
+func (s tokens) Token(context.Context) (string, error) { return s.tok, s.err }
+
+// A host with a token source gets its current token as a bearer; if the
+// source fails, nothing is sent.
+func TestTokenSources(t *testing.T) {
+	var gotAuth string
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		gotAuth = r.Header.Get("Authorization")
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	c := testClient(Options{FetchHosts: []string{"127.0.0.1"}, TokenSources: map[string]TokenSource{host: tokens{tok: "ghs_minted"}}})
+	resp, err := c.Get(context.Background(), srv.URL+"/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if gotAuth != "Bearer ghs_minted" {
+		t.Fatalf("Authorization %q", gotAuth)
+	}
+
+	failing := testClient(Options{FetchHosts: []string{"127.0.0.1"}, TokenSources: map[string]TokenSource{host: tokens{err: errors.New("mint failed")}}})
+	if _, err := failing.Get(context.Background(), srv.URL+"/x"); err == nil || !strings.Contains(err.Error(), "mint failed") {
+		t.Fatalf("err = %v, want the source's error", err)
+	}
+	if hits != 1 {
+		t.Fatalf("server hit %d times, want 1: a failed token must not send the request", hits)
+	}
+}
+
+type fixedToken string
+
+func (f fixedToken) Token(context.Context) (string, error) { return string(f), nil }
+
+func TestGetWithSendsHeadersButNeverTheirAuthorization(t *testing.T) {
+	var got http.Header
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Clone() }))
+	defer s.Close()
+	host := strings.TrimPrefix(s.URL, "http://")
+	header := http.Header{"If-None-Match": {`"abc"`}, "Accept": {"application/vnd.github+json"}, "Authorization": {"Bearer from-the-caller"}}
+	for name, c := range map[string]*Client{
+		"token source":   testClient(Options{FetchHosts: []string{"127.0.0.1"}, TokenSources: map[string]TokenSource{host: fixedToken("minted")}}),
+		"no credentials": testClient(Options{FetchHosts: []string{"127.0.0.1"}}),
+	} {
+		resp, err := c.GetWith(context.Background(), s.URL, header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got.Get("If-None-Match") != `"abc"` || got.Get("Accept") != "application/vnd.github+json" {
+			t.Errorf("%s: headers = %v", name, got)
+		}
+		want := ""
+		if name == "token source" {
+			want = "Bearer minted"
+		}
+		if got.Get("Authorization") != want {
+			t.Errorf("%s: Authorization = %q, want %q", name, got.Get("Authorization"), want)
+		}
+	}
+	if header.Get("Authorization") != "Bearer from-the-caller" {
+		t.Error("the caller's header was changed")
+	}
+}
+
 func TestDoSendsCallerHeaders(t *testing.T) {
 	var gotAuth, gotAccept string
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

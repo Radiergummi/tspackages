@@ -582,3 +582,13 @@ func (s *StorageSource) Health(ctx context.Context) []metrics.Health {
 	}
 	return []metrics.Health{h}
 }
+
+// published returns the provenance record of a stored version: when it was
+// uploaded and by whom. A version without a readable record has a zero one.
+func (s *StorageSource) published(ctx context.Context, pkg string, v Version) records.Provenance {
+	p, err := s.rec.GetProvenance(ctx, "composer", pkg, v.Version, v.Reference)
+	if err != nil {
+		return records.Provenance{}
+	}
+	return p
+}

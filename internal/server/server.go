@@ -2,7 +2,9 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -11,12 +13,16 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/radiergummi/tspackages/internal/archive"
 	"github.com/radiergummi/tspackages/internal/config"
 	"github.com/radiergummi/tspackages/internal/ecosystem"
 	"github.com/radiergummi/tspackages/internal/ecosystem/maven"
+	"github.com/radiergummi/tspackages/internal/githubapp"
+	"github.com/radiergummi/tspackages/internal/githubrepo"
 	"github.com/radiergummi/tspackages/internal/gitmirror"
 	"github.com/radiergummi/tspackages/internal/identity"
 	"github.com/radiergummi/tspackages/internal/limits"
@@ -33,8 +39,9 @@ import (
 
 // Hooks are test-only escape hatches. main passes the zero value.
 type Hooks struct {
-	AllowPrivateUpstreams bool // upstream.Options.AllowPrivateForTesting
-	AllowFileRemotes      bool // gitmirror.Options.AllowFileRemotesForTesting
+	AllowPrivateUpstreams bool   // upstream.Options.AllowPrivateForTesting
+	AllowFileRemotes      bool   // gitmirror.Options.AllowFileRemotesForTesting
+	GitHubAPI             string // replaces githubapp.API, where installation tokens are minted
 	GoSumDB               GoSumDB
 }
 
@@ -130,15 +137,24 @@ func Build(ctx context.Context, cfg *config.Config, who identity.Whoiser, dial D
 		MaxEntries:      l.MaxArchiveEntries,
 	}
 
+	app, err := newGitHubApp(cfg, h)
+	if err != nil {
+		return nil, nil, err
+	}
 	mirrors := mirrorSet{}
+	repos := &repoData{api: cmp.Or(h.GitHubAPI, githubapp.API), hooks: h, log: log}
 	sh := &shared{
 		cfg: cfg, stores: stores, cache: cache, relay: rl, pins: pinStore, records: rec,
 		archive: archiveLimits, keyDir: keyDir, uploadDir: uploadDir, workDir: cfg.Storage.WorkDir,
 		mirrors: func(s config.Source, keyPrefix string, remotes []string) ([]*gitmirror.Mirror, error) {
 			s.Remotes = remotes
-			return sourceMirrors(s, keyPrefix, gitDir, mirrors, h, log)
+			ms, tokens, err := sourceMirrors(s, keyPrefix, gitDir, mirrors, app, h, log)
+			if err == nil && tokens != nil {
+				err = repos.add(s, tokens)
+			}
+			return ms, err
 		},
-		upstream: func(s config.Source) (*upstream.Client, error) { return upstreamClient(s, h) },
+		upstream: func(s config.Source) (*upstream.Client, error) { return upstreamClient(s, app, h) },
 		dial:     dial,
 		hooks:    h,
 		log:      log,
@@ -166,16 +182,25 @@ func Build(ctx context.Context, cfg *config.Config, who identity.Whoiser, dial D
 		return nil, nil, err
 	}
 
+	// Repository data from GitHub, for the git sources that use the App.
+	var repoOf func(string) (githubrepo.Repo, bool)
+	for _, st := range repos.stores {
+		status, loops = append(status, st), append(loops, st.Run)
+		repoOf = repos.lookup
+	}
+
 	limiter := limits.New(cfg.Limits)
 	mux := http.NewServeMux()
 	for _, e := range ecos {
 		e.Mount(mux)
 	}
 	metrics.SetRejected(limiter.Rejected)
-	web.New(web.Options{
-		Hostname: cfg.Tailscale.Hostname, Ecosystems: ecos, Sources: status,
-		Moved: pinStore.Moved, Sections: sections, Ready: stores.ready,
-	}).Mount(mux)
+	pages := web.New(web.Options{
+		Hostname: cfg.Tailscale.Hostname, Capability: cfg.Tailscale.Capability, Ecosystems: ecos, Sources: status,
+		Moved: pinStore.Moved, Sections: sections, Ready: stores.ready, Repo: repoOf,
+	})
+	pages.Mount(mux)
+	loops = append(loops, pages.Run)
 
 	handler := identity.Middleware(who, peercap.Cap(cfg.Tailscale.Capability), log)(limiter.Middleware()(maven.CollapseSlashes(mux)))
 	start := func(ctx context.Context) {
@@ -244,11 +269,11 @@ func (s *openedStores) ready(ctx context.Context) error {
 }
 
 // mirrorSet shares one Mirror per mirror directory, which gitmirror derives
-// from the remote and the credential (token or SSH key path).
-type mirrorSet map[[3]string]*gitmirror.Mirror
+// from the remote and the credential (token, token source or SSH key path).
+type mirrorSet map[[4]string]*gitmirror.Mirror
 
 func (s mirrorSet) get(o gitmirror.Options) (*gitmirror.Mirror, error) {
-	k := [3]string{o.Remote, o.Token, o.SSHKeyPath}
+	k := [4]string{o.Remote, o.Token, o.TokenSourceID, o.SSHKeyPath}
 	if m, ok := s[k]; ok {
 		return m, nil
 	}
@@ -310,10 +335,52 @@ func prepareWorkDir(dir string) (gitDir, keyDir, uploadDir string, err error) {
 	return gitDir, keyDir, uploadDir, nil
 }
 
+// newGitHubApp returns the configured GitHub App, or nil without one. Its
+// mint requests go to the API host only.
+func newGitHubApp(cfg *config.Config, h Hooks) (*githubapp.App, error) {
+	a := cfg.GitHubApp
+	if a == nil {
+		return nil, nil
+	}
+	api := cmp.Or(h.GitHubAPI, githubapp.API)
+	u, err := url.Parse(api)
+	if err != nil {
+		return nil, fmt.Errorf("github_app: %w", err)
+	}
+	app, err := githubapp.New(githubapp.Options{
+		ClientID:       a.ClientID,
+		InstallationID: a.InstallationID,
+		PrivateKey:     a.PrivateKey,
+		BaseURL:        api,
+		Client:         upstream.New(upstream.Options{FetchHosts: []string{u.Host}, AllowPrivateForTesting: h.AllowPrivateUpstreams}),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("github_app: %w", err)
+	}
+	return app, nil
+}
+
 // upstreamClient builds the HTTP client of a registry source: its fetch
-// hosts, download credentials, and its credentials for the URL's host.
-func upstreamClient(s config.Source, h Hooks) (*upstream.Client, error) {
+// hosts, download credentials, and its credentials for the URL's host. A
+// download credential with github_app: true becomes a source of installation
+// tokens that may read metadata only: public repositories, never a private
+// one, whatever URL the upstream's metadata names.
+func upstreamClient(s config.Source, app *githubapp.App, h Hooks) (*upstream.Client, error) {
+	var tokens map[string]upstream.TokenSource
 	creds := maps.Clone(s.DownloadCredentials)
+	for host, cr := range creds {
+		if !cr.GitHubApp {
+			continue
+		}
+		if app == nil {
+			return nil, errors.New("github_app credential without a github_app")
+		}
+		if tokens == nil {
+			tokens = map[string]upstream.TokenSource{}
+		}
+		tokens[host] = app.Tokens(nil, map[string]string{"metadata": "read"})
+		delete(creds, host)
+	}
 	if s.Credentials != nil {
 		u, err := url.Parse(s.URL)
 		if err != nil {
@@ -327,6 +394,7 @@ func upstreamClient(s config.Source, h Hooks) (*upstream.Client, error) {
 	return upstream.New(upstream.Options{
 		FetchHosts:             s.FetchHosts,
 		Credentials:            creds,
+		TokenSources:           tokens,
 		AllowPrivateForTesting: h.AllowPrivateUpstreams,
 	}), nil
 }
@@ -334,31 +402,48 @@ func upstreamClient(s config.Source, h Hooks) (*upstream.Client, error) {
 // sourceMirrors writes a git source's SSH material to keyPrefix.key and
 // keyPrefix.known_hosts and returns a mirror per remote. One key per source,
 // under a fixed name, keeps the mirror directory (derived from the key path)
-// stable across restarts.
-func sourceMirrors(s config.Source, keyPrefix, gitDir string, mirrors mirrorSet, h Hooks, log *slog.Logger) ([]*gitmirror.Mirror, error) {
+// stable across restarts. For a source with github_app: true it also
+// returns the source of the installation tokens its mirrors fetch with.
+func sourceMirrors(s config.Source, keyPrefix, gitDir string, mirrors mirrorSet, app *githubapp.App, h Hooks, log *slog.Logger) ([]*gitmirror.Mirror, *githubapp.TokenSource, error) {
 	opts := gitmirror.Options{
 		BaseDir:                    gitDir,
 		Token:                      s.Token,
 		Logger:                     log,
 		AllowFileRemotesForTesting: h.AllowFileRemotes,
 	}
+	var tokens *githubapp.TokenSource
+	if s.GitHubApp {
+		if app == nil {
+			return nil, nil, errors.New("github_app: true without a github_app")
+		}
+		// Tokens narrowed to this source's repositories, read-only. The
+		// mirror directory follows the installation, not the token.
+		var repos []string
+		for _, r := range s.Remotes {
+			_, name, _ := strings.Cut(config.GitHubRepository(r), "/")
+			repos = append(repos, name)
+		}
+		tokens = app.Tokens(repos, map[string]string{"contents": "read"})
+		opts.Tokens = tokens
+		opts.TokenSourceID = "github-app:" + strconv.FormatInt(app.InstallationID(), 10)
+	}
 	var err error
 	if opts.SSHKeyPath, err = writeSecret(keyPrefix+".key", s.SSHKey); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if opts.KnownHostsPath, err = writeSecret(keyPrefix+".known_hosts", s.KnownHosts); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ms []*gitmirror.Mirror
 	for _, remote := range s.Remotes {
 		opts.Remote = remote
 		m, err := mirrors.get(opts)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ms = append(ms, m)
 	}
-	return ms, nil
+	return ms, tokens, nil
 }
 
 // writeSecret writes content plus a newline (ssh rejects a key without one)

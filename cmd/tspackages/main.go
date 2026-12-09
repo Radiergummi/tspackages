@@ -87,7 +87,7 @@ func run(parent context.Context, configPath string, log *slog.Logger, node func(
 		return err
 	}
 	scrubEnv(cfg.EnvRefs())
-	ln, err := srv.ListenTLS("tcp", ":443")
+	ln, name, err := listen(srv, cfg)
 	if err != nil {
 		return err
 	}
@@ -97,6 +97,9 @@ func run(parent context.Context, configPath string, log *slog.Logger, node func(
 	go func() { defer close(loopsDone); start(ctx) }()
 	defer func() { stop(); <-loopsDone }()
 
+	if cfg.Tailscale.Service != "" {
+		handler = terminatedTLS(name, handler)
+	}
 	// No WriteTimeout: artifact downloads can be large.
 	hs := &http.Server{
 		Handler:           handler,
@@ -106,7 +109,7 @@ func run(parent context.Context, configPath string, log *slog.Logger, node func(
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
-	log.Info("serving", "hostname", cfg.Tailscale.Hostname)
+	log.Info("serving", "name", name)
 
 	select {
 	case err := <-errc:

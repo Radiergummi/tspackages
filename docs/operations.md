@@ -154,6 +154,34 @@ There is no local health port: tspackages listens only on the tailnet, on
 443. A container health check from the host can't reach it; probe it from
 the tailnet as [Monitoring](#monitoring) describes.
 
+## Serving a Tailscale service
+
+With `tailscale.service` set (README, "Serving a Tailscale Service"), the
+node only hosts the Service, and clients use the Service's name. The tailnet
+policy needs:
+
+- **The Service**, `svc:<name>`, with the port `tcp:443`, defined in the
+  admin console or through the API.
+- **Approval:** `"autoApprovers": {"services": {"svc:<name>": ["tag:<host>"]}}`,
+  so each new node of the host tag serves it without someone approving it.
+- **Grants:** network access to the Service, and the capability on the host
+  tag. tspackages reads capabilities from WhoIs on its own node, which
+  reports what grants with that node as the destination carry:
+
+  ```hujson
+  {"src": ["group:dev"], "dst": ["svc:registry"], "ip": ["tcp:443"]},
+  {"src": ["group:dev"], "dst": ["tag:registry"], "ip": ["tcp:443"],
+   "app": {"github.com/radiergummi/tspackages": [{"read": ["*"]}]}},
+  ```
+
+The node can be ephemeral: with an OAuth client secret, append
+`?ephemeral=true&preauthorized=true`. A node that left without logging out
+stays listed until the control server removes it; with a Service that only
+costs a name suffix (`registry-host-1`), because clients never use the node's
+name. A new node starts with empty git mirrors and an empty cache: the first
+requests are slower, and the state store keeps everything that can't be
+rebuilt.
+
 ## What to back up
 
 | Data | Where | Back up? | If lost |
@@ -332,7 +360,9 @@ tailnet identity:
 | `/healthz` | `ok` while the process serves | Any tailnet identity |
 | `/readyz` | `ok`, or `503` when a store doesn't answer | A grant with at least one rule |
 | `/metrics` | Prometheus metrics | A grant with at least one rule |
-| `/` | Status page | A grant with at least one rule |
+| `/status` | Status page | A grant with at least one rule |
+| `/setup`, `/access` | Setup guides, the caller's rules; `/` leads to `/setup` | A grant with at least one rule |
+| `/assets/` | The pages' stylesheet, script and fonts | Any tailnet identity |
 
 There is no monitoring-only capability. The monitoring node needs a grant
 with at least one `read` or `write` entry and can do what that entry allows,
@@ -542,7 +572,8 @@ hosts in `fetch_hosts` through its own tailnet node, so:
 
 ### Client setup
 
-Each machine runs, with the `GONOSUMDB` value from the status page:
+Each machine runs, with the `GONOSUMDB` value from the setup guide at
+`/setup/go`:
 
 ```sh
 go env -w GOPROXY=https://<hostname>.<tailnet>.ts.net/go
@@ -731,8 +762,8 @@ a public artifact with the same coordinates from there. tspackages itself
 never asks an upstream for claimed coordinates; keeping clients from
 asking is the client configuration's job.
 
-For Maven, `~/.m2/settings.xml` (the status page shows it with the host
-filled in):
+For Maven, `~/.m2/settings.xml` (the setup guide at `/setup/maven` shows
+it with the host filled in):
 
 ```xml
 <settings>
@@ -895,7 +926,8 @@ At the default `upstream_fetches_per_second` of 10 per node, the first
 waiting for the limiter. Raise the limit for CI nodes that build against a
 cold cache. A release file's `.sha1` is fetched once and kept, so later
 builds of release dependencies make no upstream request, even with a
-fresh `~/.m2`. SNAPSHOT files' `.sha1`, files the upstream lacks and
+fresh `~/.m2`. It's dropped when the file's bytes don't match it, so the
+next request reads the upstream's `.sha1` again. SNAPSHOT files' `.sha1`, files the upstream lacks and
 `maven-metadata.xml` are fetched again after `metadata_ttl`. Files and
 `maven-metadata.xml` carry `X-Checksum-Sha1` and `X-Checksum-Md5`, so
 Maven doesn't request the checksum files.

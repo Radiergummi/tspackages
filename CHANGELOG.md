@@ -20,13 +20,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `tspackages_github_index_passes_total`,
   `tspackages_github_api_requests_total` and
   `tspackages_github_ratelimit_remaining`.
-- A Go module proxy at `/go/` (the `GOPROXY` protocol) with a checksum
-  database proxy at `/go/sumdb/sum.golang.org/`. Sources: `git`, which
-  builds module zips from tagged versions and pseudo-versions of configured
-  modules, and `registry` for `proxy.golang.org` pass-through, verified
-  against sum.golang.org before caching. The status page lists the `go env`
-  settings (`GONOSUMDB` from the git sources), skipped, refused and moved
-  tags, and the checksum database's state.
 - An npm registry at `/npm/` for npm 11 and pnpm 12: packuments (full and
   abbreviated), tarballs, `npm publish`, `pnpm publish` and `npm dist-tag`.
   Sources: `storage`, whose version metadata comes from the `package.json`
@@ -37,8 +30,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   gets `404` so private names never reach registry.npmjs.org. Each
   dist-tag move is audited before it's written, with an `attempt` ID that
   a `dist-tag-commit` record confirms once the write took effect. The
-  status page lists the `.npmrc` settings and upstream tarballs that
-  changed.
+  status page lists upstream tarballs that changed.
 - The relay verifies SHA-512 digests: npm tarballs from a `registry`
   source are checked against the declared `integrity` (SHA-512, or SHA-1
   for old versions that declare nothing else) before they are cached.
@@ -54,14 +46,86 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fetched once, as is a timestamped SNAPSHOT file's). Clients need one
   mirror and no `<server>` entry or `credentials`. Reading group-level
   `maven-metadata.xml` (a group's plugin list) needs a rule for the whole
-  group, `maven:<group>` or `maven:<group>:*`. The status page lists the
-  `settings.xml`, `distributionManagement` and Gradle settings, and
+  group, `maven:<group>` or `maven:<group>:*`. The status page lists
   upstream release and timestamped files that changed.
+- A web interface. `/` lists the private packages a device may read, per
+  ecosystem, with a search over names, descriptions and keywords. A
+  package's page shows how to add it, its versions, what it requires and
+  which packages here require it; a version's page shows its files with
+  sizes and digests and where they came from. Package pages show the
+  readme with its images: the file at the pinned commit for Composer and
+  Go versions built from git, the one in the archive for uploaded Composer
+  and npm versions, the long description for PyPI. For packages built
+  from a `git` source with `github_app: true`, pages also show what GitHub
+  says about the repository (description, topics, last push, open issues
+  and pull requests, contributors), a version's release notes, and readme
+  links that lead to the file on GitHub at the version's commit; the
+  source's existing token is used and no further permission is needed. A package a device may not
+  read answers like one that doesn't exist. `/setup/<ecosystem>` is a setup
+  guide per configured ecosystem, with the registry's host filled in:
+  point the client at the registry, add a package, publish one, use it in
+  CI. `/access` shows a device who the registry takes it for and which
+  names it may read and publish. Code blocks are syntax-highlighted and get
+  a copy button, guides with several clients (npm and pnpm, pip and uv,
+  Maven and Gradle) remember the one you chose, and search shows results
+  while you type; everything works without JavaScript. Fonts, icons,
+  stylesheet and script are embedded in the binary.
+
+### Changed
+
+- The status page moved from `/` to `/status`. The client configuration it
+  showed is now in the setup guides.
+- Pages send a stricter `Content-Security-Policy` that allows only the
+  registry's own origin, with no inline script or style. Images may also
+  come from `https` hosts, for readmes.
+
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- Behind `tailscale.service`, Composer dist URLs and PyPI file URLs use
+  `https://`. tsnet terminates TLS before the Service's listener, so the
+  handlers took the requests for plain HTTP and handed out `http://` URLs
+  that nothing serves.
+
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- `tailscale.service` serves a Tailscale Service (`svc:<name>`) instead of
+  the node's own name. tsnet terminates TLS for the Service's name and opens
+  each connection with a PROXY protocol header naming the caller, on whose
+  address tspackages runs its WhoIs lookup as before. The node can then be
+  ephemeral and move between hosts. A Service named like its node is a
+  config error.
+- A top-level `github_app` (client ID, installation ID, private key) whose
+  installation tokens tspackages mints and renews. `github_app: true` on a
+  `git` source fetches its `https://github.com` remotes with tokens narrowed
+  to its repositories (`contents: read`); `api.github.com: {github_app: true}`
+  in `download_credentials` sends tokens that may read `metadata` only.
+
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- A Go module proxy at `/go/` (the `GOPROXY` protocol) with a checksum
+  database proxy at `/go/sumdb/sum.golang.org/`. Sources: `git`, which
+  builds module zips from tagged versions and pseudo-versions of configured
+  modules, and `registry` for `proxy.golang.org` pass-through, verified
+  against sum.golang.org before caching. The status page lists the `go env`
+  settings (`GONOSUMDB` from the git sources), skipped, refused and moved
+  tags, and the checksum database's state.
 
 ### Changed
 
 - The status page has a section per ecosystem, each with its client
   settings and tables; an ecosystem that isn't configured has no section.
+
+### Fixed
+
+- Composer zips and PyPI sdists built from `git` sources no longer depend
+  on the host: git commands ignore the service user's and the system's
+  git attributes files, which could change line endings in an archive.
 
 ## [0.1.0] - 2026-11-12
 
@@ -189,5 +253,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Radiergummi/tspackages/releases/tag/v0.1.0

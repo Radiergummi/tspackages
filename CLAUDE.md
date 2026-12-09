@@ -61,10 +61,24 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/pins` (TOFU tag pins), `internal/records` (provenance + audit),
   `internal/digest`, `internal/archive` (safe zip inspection),
   `internal/workdir` (private dirs + instance lock), `internal/metrics`,
-  `internal/web` (status page, /healthz, /readyz, /metrics).
+  `internal/web` (the web interface: the catalog at /, /search and
+  /packages, setup guides at /setup, /access, the status page at /status,
+  embedded assets, the `Catalog` interface each ecosystem implements; and
+  /healthz, /readyz, /metrics).
+- `internal/readme` — a package's readme as HTML for the web interface:
+  Markdown rendered, then reduced to an allowlist of elements and
+  attributes; relative links and images go through the caller's resolvers.
+- `internal/highlight` — syntax highlighting of the web interface's code
+  blocks: class-only spans from chroma, plain text for unknown languages
+  and oversized blocks.
 - `internal/relay` — one upstream fetch per artifact, streamed to every
   waiting client from a temp file, cached only after its digest matched.
 - `internal/flight` — per-key single-flight shared by the ecosystems.
+- `internal/githubapp` — GitHub App installation tokens: the RS256 app
+  JWT, minting through `upstream`, caching until near expiry.
+- `internal/githubrepo` — what GitHub says about a git source's
+  repositories, for the web interface: fetched with ETags, kept in memory,
+  only for the repositories it was given.
 - `internal/lru` — in-memory cache bounded by total value size (rendered
   npm packuments, Maven metadata).
 - `internal/ecosystem/composer` — names, Composer version parsing (port of
@@ -100,7 +114,11 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 ## Invariants — do not break
 
 - Tailscale is the only authentication. No tokens, no dev mode that skips
-  WhoIs. Default deny: no matching capability means 403.
+  WhoIs. Default deny: no matching capability means 403. Behind
+  `tailscale.service`, the caller's address comes only from the PROXY
+  header tsnet's own Service listener sends (required; LOCAL refused),
+  never from an HTTP header, and WhoIs still runs on it against the
+  registry's node.
 - Resolution: a name claimed by a source is consulted only on claiming
   sources, in order; only a definite `resolve.ErrNotFound` moves to the next
   one; any other error is a 502/504. At most one unclaimed source per
@@ -116,6 +134,12 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   trailing or doubled `-`, matched against the PEP 503 normalised name.
 - URLs returned to clients point at tspackages and are opaque routes, never
   encoded upstream URLs.
+- GitHub App tokens: a git source's are narrowed to its own repositories
+  with `contents: read`; a `download_credentials` one is only for
+  `api.github.com` and minted with `metadata: read` only, so upstream
+  metadata can't steer it to a private repository. The web interface
+  reads repository data with a git source's token, for that source's
+  repositories only, never for a repository named by package metadata.
 - Upstream artifact bytes are verified against the declared hash before
   caching: the relay streams to clients while it hashes, commits to the
   cache only on a match, and breaks the client transfer on a mismatch. Whatever the declared hash, a dist whose sha256 differs from the
@@ -188,7 +212,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   reading group-level metadata needs a rule for the whole group
   (`<group>` or `<group>:*`), and its sources are asked only for callers
   allowed it. An unclaimed metadata path is granted by a rule for either
-  reading. Every key segment from a coordinate or file name goes through
+  reading. A `storage` claim that shares a metadata path, through the
+  other reading, with a claim of an earlier non-storage source is a
+  config error. Every key segment from a coordinate or file name goes through
   `storage.EscapeSegment`, so coordinate parts are at most 156 bytes, and
   storage accepts file names of at most 153 bytes and `groupId:artifactId`
   of at most 156. Release and timestamped SNAPSHOT files are write-once
@@ -201,6 +227,16 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   signature is streamed uncached and anything else is `502`. A `404` has a
   plain-text body (Maven reads a problem+json `404` as a transfer error);
   other errors are problem+json. Never answer `401`; deny is `403`.
+- Web interface: every package, version, file, dependency link and
+  "used by" entry is shown only to callers allowed to read the package,
+  checked before any source is asked; a package the caller may not read
+  answers exactly as a missing one. No page causes an upstream request or a
+  build. A catalog lists `git` and `storage` sources only, the first source
+  that has a name describes it, and versions are never merged across
+  sources. A readme is read from the mirror at the version's pinned commit
+  or from stored files, never from the remote; its HTML reaches a page only
+  through `readme.Render`'s allowlist, and its images are served with a
+  sandboxing policy to callers allowed to read the package.
 - One instance per `work_dir` (flock) and per tsnet state dir.
 
 ## Conventions

@@ -483,7 +483,7 @@ func TestComposerGitVersions(t *testing.T) {
 	moved := r.git.commit("three")
 	r.git.tag("v1.0.0", "-f")
 	r.git.push("--force")
-	r.waitFor("/", moved) // listed under moved tags
+	r.waitFor("/status", moved) // listed under moved tags
 	pinned := r.project(map[string]string{"matchory/a": "1.0.0"})
 	r.mustComposer(pinned, "update")
 	if a := r.lock(pinned)["matchory/a"]; a.Dist.Reference != first {

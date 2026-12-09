@@ -1,0 +1,18 @@
+{{define "content"}}<h1>Your access</h1>
+<p class="lede">A client that gets a 403 asked for a name that nothing below covers. Whoever manages the tailnet policy can add a rule for it.</p>
+<dl class="facts-list">
+{{if .Caller.Login}}<dt>Login</dt><dd>{{.Caller.Login}}</dd>
+{{end}}{{if .Caller.Tags}}<dt>Tags</dt><dd>{{range $i, $t := .Caller.Tags}}{{if $i}}, {{end}}{{$t}}{{end}}</dd>
+{{end}}{{if .Caller.NodeName}}<dt>Device</dt><dd>{{.Caller.NodeName}}</dd>
+{{end}}</dl>
+{{if .Data.ReadAll}}<p>May read everything, in every ecosystem.</p>
+{{end}}{{if .Data.WriteAll}}<p>May publish everything, in every ecosystem.</p>
+{{end}}{{range .Data.Ecosystems}}<h2>{{.Title}}</h2>
+{{if .Read}}<h3>May read</h3>
+<ul class="patterns">{{range .Read}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{end}}{{if .Write}}<h3>May publish</h3>
+<ul class="patterns">{{range .Write}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{end}}{{end}}{{if .Data.Other}}<h2>Other entries</h2>
+<p>These entries name no ecosystem this registry serves, so they grant nothing here.</p>
+<ul class="patterns">{{range .Data.Other}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{end}}{{end}}

@@ -5,10 +5,12 @@
 package upstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -70,6 +72,9 @@ type Options struct {
 	// Credentials are keyed by the exact URL host as configured, including
 	// the port if one is part of the URL ("host" or "host:port").
 	Credentials map[string]config.Credential
+	// TokenSources are keyed like Credentials: each request to the host
+	// carries the source's current token as a bearer.
+	TokenSources map[string]TokenSource
 	// Timeout (default 30s) bounds dialing, the TLS handshake and waiting
 	// for response headers. It does not bound the body read: that is limited
 	// by the caller's context and, in FetchVerified, by maxBytes.
@@ -84,9 +89,16 @@ type Options struct {
 	TailnetDial  func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
+// TokenSource returns a bearer token that may change between calls, such as
+// a GitHub App installation token.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
 type Client struct {
 	hosts        []string
 	creds        map[string]config.Credential
+	tokens       map[string]TokenSource
 	allowPrivate bool
 	tailnetHosts []string
 	tailnetDial  func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -103,6 +115,10 @@ func New(o Options) *Client {
 	c.creds = make(map[string]config.Credential, len(o.Credentials))
 	for h, cr := range o.Credentials {
 		c.creds[strings.ToLower(h)] = cr
+	}
+	c.tokens = make(map[string]TokenSource, len(o.TokenSources))
+	for h, ts := range o.TokenSources {
+		c.tokens[strings.ToLower(h)] = ts
 	}
 	timeout := o.Timeout
 	if timeout <= 0 {
@@ -285,6 +301,35 @@ func (c *Client) Allowed(rawURL string) bool {
 	return err == nil && c.checkURL(u) == nil
 }
 
+// Post sends body to rawURL, checked like Get, with header and nothing else:
+// the host's credentials and token source are not used. The caller must
+// close the response body.
+func (c *Client) Post(ctx context.Context, rawURL string, header http.Header, body []byte) (*http.Response, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+		return nil, fmt.Errorf("parse upstream url: %w", err)
+	}
+	if err := c.checkURL(u); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(req.Header, header)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			ue.URL = redactURL(u)
+		}
+		return nil, err
+	}
+	return resp, nil
+}
+
 // Get fetches rawURL. The caller must close the response body.
 func (c *Client) Get(ctx context.Context, rawURL string) (*http.Response, error) {
 	return c.GetAccept(ctx, rawURL, "")
@@ -293,16 +338,26 @@ func (c *Client) Get(ctx context.Context, rawURL string) (*http.Response, error)
 // GetAccept is Get with an Accept header ("" sends none). It adds the
 // credentials configured for the URL's exact host.
 func (c *Client) GetAccept(ctx context.Context, rawURL, accept string) (*http.Response, error) {
-	req, err := c.newGet(ctx, rawURL, accept)
+	if accept == "" {
+		return c.GetWith(ctx, rawURL, nil)
+	}
+	return c.GetWith(ctx, rawURL, http.Header{"Accept": {accept}})
+}
+
+// GetWith is Get with request headers, such as If-None-Match. An
+// Authorization among them is not sent: only the client's own credentials
+// for the host are.
+func (c *Client) GetWith(ctx context.Context, rawURL string, header http.Header) (*http.Response, error) {
+	req, err := c.newGet(ctx, rawURL, header)
 	if err != nil {
 		return nil, err
 	}
 	return c.Do(req)
 }
 
-// newGet builds a checked GET request carrying the host's configured
-// credentials.
-func (c *Client) newGet(ctx context.Context, rawURL, accept string) (*http.Request, error) {
+// newGet builds a checked GET request with header, less any Authorization,
+// carrying the host's configured credentials.
+func (c *Client) newGet(ctx context.Context, rawURL string, header http.Header) (*http.Request, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		// The parse error quotes the whole URL; keep only its cause.
@@ -318,10 +373,15 @@ func (c *Client) newGet(ctx context.Context, rawURL, accept string) (*http.Reque
 	if err != nil {
 		return nil, err
 	}
-	if accept != "" {
-		req.Header.Set("Accept", accept)
-	}
-	if cr, ok := c.creds[strings.ToLower(u.Host)]; ok {
+	maps.Copy(req.Header, header)
+	req.Header.Del("Authorization")
+	if ts, ok := c.tokens[strings.ToLower(u.Host)]; ok {
+		tok, err := ts.Token(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("token for %s: %w", u.Host, err)
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+	} else if cr, ok := c.creds[strings.ToLower(u.Host)]; ok {
 		switch {
 		case cr.Bearer != "":
 			req.Header.Set("Authorization", "Bearer "+cr.Bearer)
@@ -370,7 +430,7 @@ func (c *Client) OpenWithHeader(ctx context.Context, rawURL string, maxBytes int
 	if maxBytes <= 0 {
 		return nil, 0, nil, fmt.Errorf("maxBytes must be positive, got %d", maxBytes)
 	}
-	req, err := c.newGet(ctx, rawURL, "")
+	req, err := c.newGet(ctx, rawURL, nil)
 	if err != nil {
 		return nil, 0, nil, err
 	}

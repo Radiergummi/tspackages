@@ -1,20 +1,24 @@
-// Package web serves the status page, health probes and metrics.
+// Package web serves the web interface, health probes and metrics.
 package web
 
 import (
+	"cmp"
 	"context"
-	_ "embed"
 	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/radiergummi/tspackages/internal/authz"
 	"github.com/radiergummi/tspackages/internal/ecosystem"
+	"github.com/radiergummi/tspackages/internal/githubrepo"
 	"github.com/radiergummi/tspackages/internal/identity"
+	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/metrics"
 	"github.com/radiergummi/tspackages/internal/pins"
 )
@@ -24,39 +28,70 @@ type (
 	StatusSource = metrics.StatusSource
 )
 
-//go:embed status.html
-var statusHTML string
-
-var statusTmpl = template.Must(template.New("status").Parse(statusHTML))
-
-// Web serves /, /healthz, /readyz and /metrics.
+// Web serves the pages, their assets, /healthz, /readyz and /metrics.
 type Web struct {
-	hostname string
-	eco      []ecosystem.Ecosystem
-	sources  []StatusSource
-	moved    func() []pins.MovedTag
-	sections []Section
-	ready    func(ctx context.Context) error
+	hostname   string
+	capability string
+	eco        []ecosystem.Ecosystem
+	sources    []StatusSource
+	moved      func() []pins.MovedTag
+	sections   []Section
+	ready      func(ctx context.Context) error
+	refresh    time.Duration
+	// catalogTimeout bounds one catalog's part of a refresh.
+	catalogTimeout time.Duration
+	snap           atomic.Pointer[snapshot]
+	// readmes holds rendered readmes by ecosystem, package, version and
+	// that version's content, and rendered release notes by their content;
+	// readmeFiles the images each readme shows.
+	readmes      *lru.Cache[template.HTML]
+	readmeFiles  *lru.Cache[map[string]bool]
+	rendering    singleflight.Group
+	renderSlot   chan struct{}
+	fileSlot     chan struct{}
+	renderBudget time.Duration
+	repo         func(remote string) (githubrepo.Repo, bool)
 
 	readyTimeout time.Duration
 }
 
-// Options configures the status endpoints. Nil functions report nothing,
+// Options configures the pages and probes. Nil functions report nothing,
 // and a nil Ready is always ready.
 type Options struct {
 	Hostname   string // fallback host for client snippets when a request carries none
-	Ecosystems []ecosystem.Ecosystem
-	Sources    []StatusSource
-	Moved      func() []pins.MovedTag
+	Capability string // the app capability; the 403 page names it
+	// RefreshInterval is how often Run takes a new snapshot of the catalogs
+	// and the sources' health; 0 means 30 seconds.
+	RefreshInterval time.Duration
+	// CatalogTimeout bounds one ecosystem's catalog in a refresh; 0 means 25
+	// seconds. Each catalog keeps what it read, so a store too slow for one
+	// refresh is finished by the next ones.
+	CatalogTimeout time.Duration
+	Ecosystems     []ecosystem.Ecosystem
+	Sources        []StatusSource
+	Moved          func() []pins.MovedTag
 	// Sections describe the ecosystems' parts of the page, in display order.
 	Sections []Section
 	Ready    func(ctx context.Context) error
+	// Repo returns what GitHub says about the repository behind a git
+	// source's remote, from memory. It is asked only for remotes the
+	// catalogs name as a package's origin; nil means no repository data.
+	Repo func(remote string) (githubrepo.Repo, bool)
 }
 
-// New returns the status endpoints.
+// New returns the pages and probes.
 func New(o Options) *Web {
-	w := &Web{hostname: o.Hostname, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
-		ready: o.Ready, readyTimeout: 5 * time.Second}
+	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
+		ready: o.Ready, repo: o.Repo, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
+	w.readmes = lru.New(32<<20, func(h template.HTML) int64 { return int64(len(h)) + 128 })
+	w.readmeFiles = lru.New(4<<20, func(files map[string]bool) int64 {
+		n := int64(128)
+		for f := range files {
+			n += int64(len(f)) + 48
+		}
+		return n
+	})
+	w.renderSlot, w.fileSlot, w.renderBudget = make(chan struct{}, renderSlots), make(chan struct{}, fileSlots), defaultRenderBudget
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
 	}
@@ -68,7 +103,15 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.status)
+	mux.HandleFunc("GET /{$}", w.page(w.home))
+	mux.HandleFunc("GET /search", w.page(w.search))
+	mux.HandleFunc("GET /packages/{eco}", w.page(w.packages))
+	mux.HandleFunc("GET /packages/{eco}/{name...}", w.page(w.pkg))
+	mux.HandleFunc("GET /status", w.page(w.status))
+	mux.HandleFunc("GET /access", w.page(w.access))
+	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
+	mux.HandleFunc("GET /setup/{eco}", w.page(w.setup))
+	mux.HandleFunc("GET /assets/{file}", w.requireCaller(w.asset))
 	mux.HandleFunc("GET /healthz", w.requireCaller(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = rw.Write([]byte("ok"))
@@ -120,49 +163,31 @@ func (w *Web) readyz(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write([]byte("ok"))
 }
 
-type pageData struct {
-	Host       string
-	Ecosystems []string
-	Health     []Health
-	Moved      []pins.MovedTag
-	Shared     []tableView // level 2 tables of the mounted sections
-	Sections   []sectionView
+type statusData struct {
+	Health   []Health // Ecosystem holds the ecosystem's title, "" when it isn't mounted
+	Moved    []pins.MovedTag
+	Shared   []tableView // level 2 tables of the mounted sections
+	Sections []sectionView
 }
 
-func (w *Web) status(rw http.ResponseWriter, r *http.Request) {
-	caller, ok := identity.FromContext(r.Context())
-	if !ok || !hasAnyRule(caller.Rules) {
-		http.Error(rw, "forbidden", http.StatusForbidden)
-		return
-	}
-	host := r.Host
-	if host == "" {
-		host = w.hostname
-	}
-	d := pageData{Host: host}
-	mounted := map[string]bool{}
-	for _, e := range w.eco {
-		d.Ecosystems = append(d.Ecosystems, e.Name())
-		mounted[e.Name()] = true
-	}
-	slices.Sort(d.Ecosystems)
+func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Caller) {
+	var d statusData
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	shown := map[string]Section{}
-	for _, s := range w.sections {
-		if mounted[s.Ecosystem] {
-			shown[s.Ecosystem] = s
-			d.Sections = append(d.Sections, s.view(caller, host))
-			for _, t := range s.Tables {
-				if t.Level == 2 {
-					d.Shared = append(d.Shared, s.tableView(caller, t))
-				}
+	for _, s := range w.mounted() {
+		shown[s.Ecosystem] = s
+		d.Sections = append(d.Sections, s.view(caller))
+		for i, t := range s.Tables {
+			if t.Level == 2 {
+				d.Shared = append(d.Shared, s.tableView(caller, i))
 			}
 		}
 	}
 	for _, src := range w.sources {
 		for _, h := range src.Health(ctx) {
 			if s, ok := shown[h.Ecosystem]; !h.Scoped || (ok && s.readable(caller, h.Packages)) {
+				h.Ecosystem = s.Title
 				d.Health = append(d.Health, h)
 			}
 		}
@@ -173,13 +198,7 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request) {
 			d.Moved = append(d.Moved, m)
 		}
 	}
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	rw.Header().Set("Cache-Control", "private, no-store")
-	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	rw.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	if err := statusTmpl.Execute(rw, d); err != nil {
-		http.Error(rw, "internal error", http.StatusInternalServerError)
-	}
+	w.render(rw, r, "status.html", page{Title: "Status", Nav: "status", Data: d})
 }
 
 // hasAnyRule reports whether the rules hold at least one read or write entry.

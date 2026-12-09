@@ -149,6 +149,36 @@ func (s *RegistrySource) File(ctx context.Context, p Path) (File, error) {
 	return s.open(ctx, p, m)
 }
 
+// Head describes p from its mapping and the cache. A file not cached yet is
+// described by its upstream's SHA-1 alone, with no size; a signature without
+// a .sha1 is still asked of the upstream, as File would.
+func (s *RegistrySource) Head(ctx context.Context, p Path) (File, error) {
+	p.Checksum = ""
+	m, err := s.lookup(ctx, p)
+	if err != nil {
+		return File{}, err
+	}
+	if m.SHA1 == "" {
+		f, err := s.openUnchecked(ctx, p)
+		if err != nil {
+			return File{}, err
+		}
+		f.Body.Close()
+		f.Body = nil
+		return f, nil
+	}
+	f := File{Size: -1, Digests: Digests{SHA1: m.SHA1}, Immutable: p.Immutable()}
+	if rc, size, err := s.cache.Open(ctx, s.filesKey(p, m.SHA1)); err == nil {
+		rc.Close()
+		f.Size = size
+		metrics.ObserveCacheHit(ecoName, s.name)
+	}
+	if d, ok := s.readDigests(ctx, p, m.SHA1); ok {
+		f.Digests, f.Modified = d.Digests, d.Modified
+	}
+	return f, nil
+}
+
 // Digests returns p's digests from the digests object, or by reading the
 // file to its end when there is none.
 func (s *RegistrySource) Digests(ctx context.Context, p Path) (Digests, error) {
@@ -234,6 +264,14 @@ func (s *RegistrySource) open(ctx context.Context, p Path, m mapping) (File, err
 	if err != nil {
 		return File{}, err
 	}
+	// A mismatch drops the mapping, even a release's: the next request reads
+	// the upstream's .sha1 again rather than failing on it for good.
+	body = &dropOnMismatch{ReadCloser: body, drop: func() {
+		key := s.pathKey("paths", p) + ".json"
+		if err := s.cache.Delete(context.WithoutCancel(ctx), key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			s.log.Warn("drop maven checksum after a digest mismatch", "source", s.name, "file", p.String(), "error", err)
+		}
+	}}
 	f := File{Body: body, Size: size, Digests: Digests{SHA1: m.SHA1}, Modified: modified, Immutable: p.Immutable()}
 	if hit {
 		metrics.ObserveCacheHit(ecoName, s.name)
@@ -242,6 +280,23 @@ func (s *RegistrySource) open(ctx context.Context, p Path, m mapping) (File, err
 		}
 	}
 	return f, nil
+}
+
+// dropOnMismatch calls drop once when a Read fails with
+// relay.ErrDigestMismatch.
+type dropOnMismatch struct {
+	io.ReadCloser
+	drop    func()
+	dropped bool
+}
+
+func (d *dropOnMismatch) Read(b []byte) (int, error) {
+	n, err := d.ReadCloser.Read(b)
+	if err != nil && !d.dropped && errors.Is(err, relay.ErrDigestMismatch) {
+		d.dropped = true
+		d.drop()
+	}
+	return n, err
 }
 
 // teeBody reads through a TeeReader and closes the upstream body.

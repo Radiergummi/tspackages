@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -397,6 +398,68 @@ func TestStaleLocksRemovedAfterFailedFetch(t *testing.T) {
 	}
 }
 
+type rotating struct{ n int }
+
+func (r *rotating) Token(context.Context) (string, error) {
+	r.n++
+	return fmt.Sprintf("ghs-tok-%d", r.n), nil
+}
+
+// With a token source, each network command authenticates with the source's
+// current token, errors redact whichever token was used, and the mirror stays
+// in one directory while the tokens change.
+func TestTokenSourceRotates(t *testing.T) {
+	bin := t.TempDir()
+	rec := filepath.Join(t.TempDir(), "rec")
+	// Local commands succeed; the first that reaches the remote records its
+	// credential and fails, echoing it.
+	script := "#!/bin/sh\ncase \" $* \" in *\" fetch \"*|*\" ls-remote \"*)\n" +
+		"  env | grep '^GIT_CONFIG_VALUE_0=' >> " + rec + "\n  echo \"fatal: $GIT_CONFIG_VALUE_0\" >&2\n  exit 1;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	base := t.TempDir()
+	src := &rotating{}
+	m, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src, TokenSourceID: "github-app:42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 2; i++ {
+		err := m.Sync(context.Background())
+		if err == nil {
+			t.Fatal("fake git exits 1; want error")
+		}
+		basic := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("x-access-token:ghs-tok-%d", i)))
+		if strings.Contains(err.Error(), basic) || strings.Contains(err.Error(), "ghs-tok-") {
+			t.Errorf("sync %d: token leaked in error: %v", i, err)
+		}
+		b, _ := os.ReadFile(rec)
+		if !strings.Contains(string(b), "Authorization: Basic "+basic) {
+			t.Errorf("sync %d: git did not get the current token; env:\n%s", i, b)
+		}
+	}
+
+	again, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: &rotating{}, TokenSourceID: "github-app:42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: &rotating{}, TokenSourceID: "github-app:43"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.dir != m.dir || other.dir == m.dir {
+		t.Error("mirror dir does not follow the token source's identity")
+	}
+	if _, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src}); err == nil {
+		t.Error("a token source without an ID was accepted")
+	}
+	if _, err := New(Options{Remote: "https://github.com/a/b.git", BaseDir: base, Tokens: src, TokenSourceID: "x", Token: "t"}); err == nil {
+		t.Error("a token source with a static token was accepted")
+	}
+}
+
 func TestDirDependsOnCredentials(t *testing.T) {
 	base := t.TempDir()
 	mk := func(tok string) string {
@@ -602,6 +665,42 @@ func TestArchiveTar(t *testing.T) {
 
 // Repository paths are literal: glob characters and ":" magic in a directory
 // name select only that directory.
+// The service user's attributes file must not change archive bytes: git
+// reads $XDG_CONFIG_HOME/git/attributes even with GIT_CONFIG_GLOBAL set.
+func TestArchivesIgnoreUserAttributes(t *testing.T) {
+	src := makeRepo(t)
+	write(t, src, "src/b.php", "a\nb\n")
+	testutil.Git(t, src, "add", ".")
+	testutil.Git(t, src, "commit", "-q", "-m", "two")
+	commit := testutil.Git(t, src, "rev-parse", "HEAD")
+	m := newMirror(t, src)
+	ctx := context.Background()
+	archives := func() (zipped, tarred []byte) {
+		t.Helper()
+		var z, tr bytes.Buffer
+		if err := m.ArchiveZip(ctx, commit, &z); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ArchiveTar(ctx, commit, []string{"src"}, &tr); err != nil {
+			t.Fatal(err)
+		}
+		return z.Bytes(), tr.Bytes()
+	}
+	wantZip, wantTar := archives()
+
+	home := t.TempDir()
+	write(t, home, ".config/git/attributes", "*.php eol=crlf\n")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	gotZip, gotTar := archives()
+	if !bytes.Equal(gotZip, wantZip) {
+		t.Error("ArchiveZip bytes depend on the user's attributes file")
+	}
+	if !bytes.Equal(gotTar, wantTar) {
+		t.Error("ArchiveTar bytes depend on the user's attributes file")
+	}
+}
+
 func TestPathsAreLiteral(t *testing.T) {
 	src := makeRepo(t)
 	write(t, src, "pkg[ab]/x.py", "x")
@@ -1160,5 +1259,66 @@ func TestEnsureStoredRefsSkipsAbsent(t *testing.T) {
 	ok, err = m.HasCommit(ctx, absent)
 	if err != nil || ok {
 		t.Errorf("HasCommit(absent) = %v, %v", ok, err)
+	}
+}
+
+func TestListDirAndEntry(t *testing.T) {
+	src := makeRepo(t)
+	write(t, src, "README.md", "# r")
+	write(t, src, "docs/a.png", "png")
+	write(t, src, "docs/deep/b.png", "png")
+	if err := os.Symlink("a.png", filepath.Join(src, "docs", "link.png")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, src, "add", ".")
+	testutil.Git(t, src, "commit", "-q", "-m", "two")
+	commit := testutil.Git(t, src, "rev-parse", "HEAD")
+	m := newMirror(t, src)
+	ctx := context.Background()
+
+	names := func(es []TreeEntry) []string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Type+" "+e.Path)
+		}
+		slices.Sort(out)
+		return out
+	}
+	root, err := m.ListDir(ctx, commit, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only what is directly in the directory: a subdirectory is one entry.
+	if got := names(root); !slices.Contains(got, "blob README.md") || !slices.Contains(got, "tree docs") || slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "/") }) {
+		t.Errorf("root = %v", got)
+	}
+	docs, err := m.ListDir(ctx, commit, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(docs); !slices.Equal(got, []string{"blob docs/a.png", "blob docs/link.png", "tree docs/deep"}) {
+		t.Errorf("docs = %v", got)
+	}
+	for _, dir := range []string{"missing", "README.md", "docs/a.png"} {
+		if es, err := m.ListDir(ctx, commit, dir); err != nil || len(es) != 0 {
+			t.Errorf("%q: %v, %v, want nothing", dir, es, err)
+		}
+	}
+	for p, want := range map[string]string{"README.md": "100644 blob", "docs/link.png": "120000 blob", "docs": "040000 tree", "docs/deep/b.png": "100644 blob"} {
+		e, ok, err := m.Entry(ctx, commit, p)
+		if err != nil || !ok || e.Mode+" "+e.Type != want || e.Path != p {
+			t.Errorf("%q: %+v, %v, %v, want %s", p, e, ok, err, want)
+		}
+	}
+	// A path through a symlink or a file, or one that isn't there, has no entry.
+	for _, p := range []string{"missing.png", "docs/link.png/x", "README.md/x", "doc"} {
+		if e, ok, err := m.Entry(ctx, commit, p); err != nil || ok {
+			t.Errorf("%q: %+v, %v, %v, want none", p, e, ok, err)
+		}
+	}
+	for _, p := range []string{"", "../x", "/etc/passwd", "-x", "a/../b"} {
+		if _, _, err := m.Entry(ctx, commit, p); err == nil {
+			t.Errorf("Entry(%q): no error", p)
+		}
 	}
 }

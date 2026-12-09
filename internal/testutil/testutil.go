@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -99,3 +101,10 @@ func S3Env(t testing.TB) (endpoint, accessKey, secretKey, bucket string) {
 	}
 	return endpoint, accessKey, secretKey, fmt.Sprintf("tsp-test-%d", time.Now().UnixNano())
 }
+
+var htmlTag = regexp.MustCompile(`<[^>]*>`)
+
+// PageText is the text of an HTML page as a person reads and copies it:
+// tags removed, entities decoded. Code blocks carry highlighting markup, so
+// tests that look for a command compare against this.
+func PageText(page string) string { return html.UnescapeString(htmlTag.ReplaceAllString(page, "")) }

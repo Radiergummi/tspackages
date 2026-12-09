@@ -23,6 +23,9 @@ type ecosystemRules struct {
 	validClaim func(string) bool      // claim grammar
 	hint       string                 // claim grammar hint in errors
 	overlap    func(a, b string) bool // some name matches both valid claims
+	// readingsOverlap, when set, reports whether a path that has two
+	// readings can match one claim in each (maven-metadata.xml).
+	readingsOverlap func(a, b string) bool
 	// source checks ecosystem-only keys of one source; earlier are the
 	// sources before it, in order.
 	source func(s Source, earlier []Source, opts ValidateOptions, add func(format string, a ...any))
@@ -55,7 +58,10 @@ var ecosystems = map[string]ecosystemRules{
 		validClaim: func(c string) bool { return c == "*" || mavenClaimRe.MatchString(c) },
 		hint:       `use "*", "<group>" or "<group>:<artifact>" in lowercase; a group is dotted [a-z0-9_-] segments and may end in ".*"`,
 		overlap:    func(a, b string) bool { return a == "*" || b == "*" || mavenOverlap(a, b) },
-		source:     noGitSource("maven"),
+		readingsOverlap: func(a, b string) bool {
+			return mavenReadingsOverlap(a, b) || mavenReadingsOverlap(b, a)
+		},
+		source: noGitSource("maven"),
 	},
 	"npm": {
 		types:      []string{"registry", "storage"},
@@ -235,6 +241,26 @@ func checkRemotes(s Source, remotes []string, opts ValidateOptions, add func(str
 	}
 	if ssh && s.KnownHosts == "" {
 		add("known_hosts is required for SSH remotes")
+	}
+	if !s.GitHubApp {
+		return
+	}
+	if s.Token != "" || s.SSHKey != "" {
+		add("github_app excludes token and ssh_key")
+	}
+	// An installation's tokens reach the repositories of its own account.
+	owners := map[string]bool{}
+	for _, r := range remotes {
+		repo := GitHubRepository(r)
+		if repo == "" {
+			add("github_app: remote %q is not https://github.com/<owner>/<repository>", r)
+			continue
+		}
+		owner, _, _ := strings.Cut(repo, "/")
+		owners[strings.ToLower(owner)] = true
+	}
+	if len(owners) > 1 {
+		add("github_app: remotes of more than one owner; an installation reaches one")
 	}
 }
 

@@ -264,17 +264,25 @@ func startMavenRegistry(t *testing.T, o mvnOptions) *mvnRegistry {
 	return r
 }
 
-// snippet is the status page's snippet i for this registry.
-func (r *mvnRegistry) snippet(i int) string {
-	return strings.ReplaceAll(maven.StatusSection(nil).Snippets[i].Code, "{{host}}", r.host)
+// snippet is the block labelled label in step number step of the setup
+// guide, for this registry: the tests configure Maven and Gradle with
+// exactly what the guide tells people to copy.
+func (r *mvnRegistry) snippet(step int, label string) string {
+	r.t.Helper()
+	for _, c := range maven.StatusSection(nil).Guide[step].Code {
+		if c.Label == label {
+			return strings.ReplaceAll(c.Text, "{{host}}", r.host)
+		}
+	}
+	r.t.Fatalf("setup guide step %d has no %s block", step, label)
+	return ""
 }
 
-// Indexes into the status page's snippets.
+// Steps of the setup guide.
 const (
-	snippetSettings = iota
-	snippetDistribution
-	snippetGradleRepositories
-	snippetGradlePublishing
+	stepPoint = iota
+	stepAdd
+	stepPublish
 )
 
 // project copies testdata/maven/<name> into a fresh directory, expanding
@@ -314,7 +322,7 @@ type mvnCoords struct {
 // lib writes the library project for g:a:v with the documented
 // distributionManagement.
 func (r *mvnRegistry) lib(group, artifact, version, body string) string {
-	return r.project("lib", mvnCoords{group, artifact, version, body, r.snippet(snippetDistribution)})
+	return r.project("lib", mvnCoords{group, artifact, version, body, r.snippet(stepPublish, "Maven")})
 }
 
 type mvnDep struct {
@@ -343,7 +351,7 @@ func (r *mvnRegistry) mvn() *mvnClient {
 	if err := os.MkdirAll(c.home, 0o755); err != nil {
 		r.t.Fatal(err)
 	}
-	if err := os.WriteFile(c.settings, []byte(r.snippet(snippetSettings)), 0o644); err != nil {
+	if err := os.WriteFile(c.settings, []byte(r.snippet(stepPoint, "Maven")), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
 	return c
@@ -511,7 +519,7 @@ func TestMavenSnapshotConsumer(t *testing.T) {
 
 func TestMavenPluginDeploy(t *testing.T) {
 	r := startMavenRegistry(t, mvnOptions{seed: true})
-	r.mvn().must(r.project("plugin", mvnCoords{"com.example", "hello-maven-plugin", "1.0", "", r.snippet(snippetDistribution)}), "deploy")
+	r.mvn().must(r.project("plugin", mvnCoords{"com.example", "hello-maven-plugin", "1.0", "", r.snippet(stepPublish, "Maven")}), "deploy")
 	if !r.served("PUT /maven/com/example/maven-metadata.xml") {
 		t.Error("mvn sent no group-level metadata")
 	}
@@ -709,11 +717,11 @@ type gradleLib struct {
 // gradleLib writes the Gradle library project with the documented
 // repositories and publishing blocks.
 func (r *mvnRegistry) gradleLib(group, artifact, version, body string) string {
-	return r.project("gradle/lib", gradleLib{group, artifact, version, body, r.snippet(snippetGradleRepositories), r.snippet(snippetGradlePublishing)})
+	return r.project("gradle/lib", gradleLib{group, artifact, version, body, r.snippet(stepPoint, "Gradle"), r.snippet(stepPublish, "Gradle")})
 }
 
 func (r *mvnRegistry) gradleApp(dependency string) string {
-	return r.project("gradle/app", struct{ Repositories, Dependency string }{r.snippet(snippetGradleRepositories), dependency})
+	return r.project("gradle/app", struct{ Repositories, Dependency string }{r.snippet(stepPoint, "Gradle"), dependency})
 }
 
 // signingKey generates an unprotected OpenPGP key and returns it armored,

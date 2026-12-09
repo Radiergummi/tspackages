@@ -1,0 +1,31 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}, tspackages</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script type="module" src="{{asset "app.js"}}"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<div class="wrap">
+<a class="brand" href="/">tspackages</a>
+{{if not .Bare}}<nav aria-label="Main">
+<a href="/"{{if eq .Nav "packages"}} aria-current="page"{{end}}>Packages</a>
+<a href="/setup"{{if eq .Nav "setup"}} aria-current="page"{{end}}>Setup</a>
+<a href="/status"{{if eq .Nav "status"}} aria-current="page"{{end}}>Status{{if .Failing}} {{template "icon" "triangle-alert"}}<span class="skip"> has problems</span>{{end}}</a>
+</nav>
+{{end}}{{if .Who}}<span class="who">{{template "icon" "user-round"}}<span>{{if .Bare}}{{.Who}}{{else}}<a href="/access">{{.Who}}</a>{{end}}{{if .Caller.NodeName}} on {{.Caller.NodeName}}{{end}}</span></span>
+{{end}}</div>
+</header>
+<main id="main" class="wrap">
+{{template "content" .}}
+</main>
+<div id="live" class="skip" aria-live="polite"></div>
+<template id="icon-copy">{{template "icon" "copy"}}</template>
+<template id="icon-check">{{template "icon" "check"}}</template>
+</body>
+</html>
+{{end}}

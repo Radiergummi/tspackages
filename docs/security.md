@@ -39,12 +39,20 @@ tailnet. Read this before you deploy.
   registry capabilities. Requests whose `WhoIs` fails are denied.
 - Being on the tailnet isn't enough: no matching capability means `403`.
 - Client `Authorization` headers are stripped and never forwarded.
-- `/`, `/readyz` and `/metrics` need at least one capability rule; only
-  `/healthz` answers any tailnet identity. Metrics carry source names, never
+- Every page of the web interface, `/readyz` and `/metrics` need at least
+  one capability rule; only `/healthz` and the pages' static assets answer
+  any tailnet identity. Metrics carry source names, never
   remote URLs, and the status page shows a git remote only to callers allowed
   to read the package that remote declares.
 - tspackages must see the original connection, so it can't sit behind
-  Tailscale Serve or a reverse proxy.
+  Tailscale Serve or a reverse proxy. The one exception is its own Tailscale
+  Service (`tailscale.service`): tsnet serves it through a loopback listener
+  in the same process and opens each connection with a PROXY protocol header
+  naming the caller. tspackages takes the caller's address only from that
+  header, never from an HTTP header, and still runs WhoIs on it against its
+  own node; a connection without a header naming a caller is closed without
+  being served.
+  Grant the capability on the host node's tag, not only on the Service.
 
 ## Secrets and state
 
@@ -76,14 +84,24 @@ tailnet. Read this before you deploy.
   decides which URLs are fetched with them, so give them no scope beyond what
   anonymous access allows (they exist to lift rate limits). Credentials are
   attached only to requests to their exact host and never after a redirect.
+  `api.github.com: {github_app: true}` meets this by construction: its
+  installation tokens are minted with `metadata: read` only, so they can't
+  read a private repository's contents even where the App is installed.
+- **The GitHub App's private key** mints tokens for every repository the
+  installation reaches; keep it in a file (`${file:}`) readable by the service
+  user only. Tokens for a git source are narrowed to that source's
+  repositories with `contents: read`, and mint requests go through the same
+  allowlist and address checks as every upstream request. The web interface
+  reads those repositories' data from `api.github.com` with the same token
+  ([Web interface](#web-interface)).
 
 ## Git sources
 
 - Remotes must be **canonical URLs**: redirects aren't followed
   (`http.followRedirects=false`), so a moved repository must be updated in the
   config.
-- Remotes must not embed credentials; use `token` (HTTPS, passed through
-  `GIT_CONFIG_*`, never argv) or `ssh_key`. SSH remotes require `known_hosts`
+- Remotes must not embed credentials; use `token` or `github_app` (HTTPS,
+  passed through `GIT_CONFIG_*`, never argv) or `ssh_key`. SSH remotes require `known_hosts`
   and use `StrictHostKeyChecking=yes`; the system's known hosts file is
   ignored, so only the configured host keys count. Prompts, `file`, `ext` and
   other transports are disabled.
@@ -337,7 +355,10 @@ fail and the status page names it. The caps:
   `maven:com.acme.*`); when both readings are claimed, the group level's
   sources are asked only for a caller that may read the group too. An
   unclaimed path is granted by a rule for either reading. A one-segment
-  group's `acme/maven-metadata.xml` has only the group reading. Upstream
+  group's `acme/maven-metadata.xml` has only the group reading. A
+  `storage` claim whose metadata paths an earlier non-storage source
+  claims through the other reading is a config error, since that source
+  would take their deploys. Upstream
   URLs are built only from a parsed and re-serialized path.
 - **Checksums describe the bytes served.** tspackages generates `.sha1`,
   `.md5`, `.sha256`, `.sha512` and the `X-Checksum-Sha1`, `X-Checksum-Md5`
@@ -397,3 +418,128 @@ whole only up to their caps. The caps:
 | Signatures | deploys, upstream without `.sha1` | 64KiB |
 | Other files | deploys, upstream | `max_upload_bytes`, `max_artifact_bytes` |
 | Version ordering | generated metadata | versions of at most 156 bytes |
+
+## Web interface
+
+- The pages are for callers with at least one capability rule; anyone else
+  gets a `403` page that names the capability to grant. The stylesheet,
+  script and fonts under `/assets/` answer any tailnet identity, so that
+  page has its styles. They are the same files for everyone and hold
+  nothing about the registry's contents.
+- Every asset is embedded in the binary and served from the registry's own
+  origin. The pages load nothing from another origin, except images a
+  package's readme names.
+- Every page carries `Content-Security-Policy: default-src 'none'`, with
+  script, style, font and connection sources limited to the registry's own
+  origin, images to it, `https:` and `data:`, `form-action 'self'`,
+  `base-uri 'none'` and `frame-ancestors 'none'`. There is no inline script and no inline style,
+  so injected markup can't run either. Pages also send
+  `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`, and
+  are never cached (`private, no-store`).
+- The request's `Host` header is echoed into the setup guides' code blocks,
+  escaped. A caller who sends a false `Host` sees it in their own page
+  only.
+- The catalog shows a package, a version, a file, a dependency link or a
+  "used by" entry only to a caller whose rules let them read that package,
+  with the same check the ecosystem's own endpoint applies. The check runs
+  before any source is asked, and a package the caller may not read gets
+  the same `404` page, byte for byte, as one that doesn't exist. Lists,
+  counts and search results are built after filtering.
+- No page causes an upstream request. Lists and search read a snapshot of
+  the `git` and `storage` sources that a background loop refreshes every 30
+  seconds; a package's page reads the source's own stored data. Describing
+  a Go version never builds one.
+- Whoever may read a package sees who published each version: the login
+  or tags and the device name from the provenance record. A git remote is
+  shown with its credentials removed.
+- A manifest's homepage and repository are shown as links only when they
+  are `http` or `https` URLs, and are never fetched.
+- When a `registry` source that claims a private package's name is listed
+  before the source that serves it, the package's page says so: clients
+  get that registry's package of the name whenever it has one. The notice
+  comes from the configuration alone.
+- Code blocks are syntax-highlighted on the server (`internal/highlight`,
+  with chroma). The output is the escaped text in `<span>` elements that
+  carry a class each and never a style, so the policy above stays as strict.
+  A block is highlighted only when its language is named and known and it
+  is at most 64KiB; highlighting one block is cut off after half a second,
+  and the block is then shown as plain text.
+- A package's page shows its readme, written by whoever can push to the
+  repository or publish the package. Markdown is rendered and then reduced
+  to an allowlist (`internal/readme`): text structure, tables, links,
+  images and the checkboxes of task lists, with no script, style, frame,
+  form, `id`, event handler or `javascript:` URL. A readme in another
+  format is shown as plain text, as written.
+- What a readme can cost is bounded, because a small Markdown file can
+  render to a page of hundreds of megabytes or take minutes to parse. A readme over
+  256KiB, or one that renders to more than 8MiB, isn't shown. A table
+  that would have more than 200,000 cells is shown as its text. Two
+  readmes render at a time, each once per version and content however
+  many callers ask, and a page waits two seconds for its readme: after
+  that it says the readme is still being rendered and shows it once it
+  is.
+- Where a readme comes from: for Composer and Go versions built from git,
+  the file at the pinned commit (for a Go module in a directory, that
+  directory); for uploaded Composer and npm versions, the file in the
+  stored archive; for PyPI, the long description in the stored core
+  metadata, or in the sdist's `PKG-INFO` when none is stored. Maven has
+  none. A readme is read from what the registry already holds and never
+  from the remote. While a mirror or the commit in it is gone, a version
+  built from git shows no readme.
+- Readme images: a relative one is served by the registry from the same
+  commit or archive, to callers allowed to read the package, only when
+  the version's readme shows it, only for image file extensions, at most
+  5MiB, never through a symlink or out of the package's directory, and
+  with `Content-Security-Policy: default-src 'none'; sandbox`, so an SVG
+  can't run script in the registry's origin. Two are read at a time. For
+  a version built from git the directory is the repository's (for a Go
+  module in a directory, that directory) at the pinned commit, so a
+  readme can show an image that isn't in the version's archive: one
+  `export-ignore` leaves out, or one in a nested Go module. Whoever can
+  push to the repository decides that.
+  An absolute `https` one is loaded by the reader's browser from its host,
+  which then sees the reader's address (no `Referer`). Such images and
+  contributor avatars are all a page loads from another origin, and
+  `img-src` is the only directive that allows it; whoever writes a readme can use it to learn
+  who opens the page.
+- Repository data from GitHub: for a package built from a remote of a
+  `git` source with `github_app: true`, the package's page shows what
+  GitHub says about that repository: description, homepage, topics,
+  license, last push, whether it is archived, the open issue and pull
+  request count, the top five contributors, and on a version's page the
+  notes of the release of its tag. A package that another `git` source
+  builds from the same `https://github.com/...` remote shows it too.
+  - The repository is always the remote the operator configured. A
+    repository or homepage URL in a package's own metadata is shown as a
+    link and never looked up: otherwise whoever may publish one package
+    could read any repository the installation reaches through these
+    pages.
+  - The requests carry the source's own installation token: narrowed to
+    that source's repositories with `contents: read`, the same token its
+    mirrors fetch with. No other permission is requested. They go to
+    `api.github.com` only, through the allowlist and address checks of
+    every upstream request, for the configured repositories only: nothing
+    in an answer's body is followed. A redirect is followed only within
+    `api.github.com` and without the token, so a renamed private
+    repository reads as gone until its remote is updated.
+  - A background loop refreshes the data every ten minutes with conditional
+    requests and keeps it in memory. No page waits for GitHub or asks it
+    anything. Each response is size-bounded, and release notes are cut at
+    64KiB.
+  - Whoever may read a package of a repository sees that repository's
+    data, as they see its remote. In a repository of several packages that
+    includes the repository's description and contributors, but only the
+    release notes of the version's own tag.
+  - Release notes are Markdown and pass the same allowlist and bounds as
+    a readme. An absolute `https` image in them is loaded by the reader's
+    browser from its host, as in a readme. Everything else is shown as
+    text.
+  - Contributor avatars are loaded by the reader's browser from
+    `avatars.githubusercontent.com`, so GitHub sees the reader's address;
+    an avatar URL on any other host is dropped. A readme's relative links
+    become links to the file on GitHub at the version's commit.
+  - When GitHub can't be read, pages show what was read last, or no
+    repository data; `/status` reports a source after three failed
+    refreshes, by kind of failure and count, without a repository's name.
+- `/access` shows a caller their own login or tags, device name and rules,
+  and those of no other caller.

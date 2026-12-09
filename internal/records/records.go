@@ -73,7 +73,9 @@ type Audit struct {
 	// certificate identity); empty when none.
 	Attestation string `json:"attestation,omitempty"`
 	// Tag and Previous are set on "dist-tag" records: the tag moved to Version
-	// and the version it pointed at before ("" if it was new).
+	// and the version it pointed at before ("" if it was new). On a
+	// "deploy" record, Previous is the sha256 of the bytes the deploy
+	// replaced ("" if it replaced none).
 	Tag      string `json:"tag,omitempty"`
 	Previous string `json:"previous,omitempty"`
 	// Attempt groups the "dist-tag" records of one try at a dist-tags write.

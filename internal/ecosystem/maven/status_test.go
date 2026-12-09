@@ -11,6 +11,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/ecosystem"
 	"github.com/radiergummi/tspackages/internal/ecosystem/maven"
 	"github.com/radiergummi/tspackages/internal/identity"
+	"github.com/radiergummi/tspackages/internal/testutil"
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
@@ -21,7 +22,14 @@ func (fakeEco) Mount(*http.ServeMux) {}
 
 var _ ecosystem.Ecosystem = fakeEco{}
 
+// statusPage is the status page followed by the setup guide's text, as the
+// caller with the read rules sees them.
 func statusPage(t *testing.T, read ...string) string {
+	t.Helper()
+	return page(t, "/status", read...) + testutil.PageText(page(t, "/setup/maven", read...))
+}
+
+func page(t *testing.T, path string, read ...string) string {
 	t.Helper()
 	w := web.New(web.Options{
 		Hostname:   "fallback",
@@ -34,13 +42,13 @@ func statusPage(t *testing.T, read ...string) string {
 	})
 	mux := http.NewServeMux()
 	w.Mount(mux)
-	r := httptest.NewRequest("GET", "/", nil)
+	r := httptest.NewRequest("GET", path, nil)
 	r.Host = "pkgs.tail.ts.net"
 	r = r.WithContext(identity.WithCaller(r.Context(), identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: read}}}))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, r)
 	if rec.Code != 200 {
-		t.Fatalf("status page = %d", rec.Code)
+		t.Fatalf("%s = %d", path, rec.Code)
 	}
 	return rec.Body.String()
 }

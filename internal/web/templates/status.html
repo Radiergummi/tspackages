@@ -1,0 +1,32 @@
+{{define "content"}}<div class="status">
+<h1>Status</h1>
+
+<h2 id="t-sources">Sources</h2>
+{{if .Data.Health}}<ul class="cards" aria-labelledby="t-sources">
+{{range .Data.Health}}<li class="card{{if not .OK}} failing{{end}}">
+<p class="card-title">{{if .OK}}{{template "icon" "circle-check"}}<span class="skip">Working: </span>{{else}}{{template "icon" "triangle-alert"}}<span class="skip">Failing: </span>{{end}}<span>{{.Name}}</span></p>
+<p class="card-text">{{if .Ecosystem}}{{.Ecosystem}}: {{end}}{{.Detail}}</p>
+</li>
+{{end}}</ul>{{else}}<p class="muted">No sources.</p>{{end}}
+
+<h2 id="t-moved">Moved tags</h2>
+{{if .Data.Moved}}<p>These tags changed upstream after first being seen. The pinned commit is still served.</p>
+<table aria-labelledby="t-moved">
+<tr><th scope="col">Source</th><th scope="col">Remote</th><th scope="col">Tag</th><th scope="col">Pinned</th><th scope="col">Seen</th></tr>
+{{range .Data.Moved}}<tr><td>{{.Source}}</td><td>{{.Remote}}</td><td>{{.Tag}}</td><td><code>{{.Pinned}}</code></td><td><code>{{.Seen}}</code></td></tr>
+{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
+
+{{range .Data.Shared}}{{template "table" .}}{{end}}
+{{range .Data.Sections}}
+<h2>{{.Title}}</h2>
+{{range .Tables}}{{template "table" .}}{{end}}
+{{end}}
+</div>
+{{end}}
+{{define "table"}}<h{{.Level}} id="{{.ID}}">{{.Title}}</h{{.Level}}>
+{{if .Rows}}{{if .Intro}}<p>{{.Intro}}</p>
+{{end}}<table aria-labelledby="{{.ID}}">
+<tr>{{range .Columns}}<th scope="col">{{.}}</th>{{end}}</tr>
+{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</table>{{else}}<p class="muted">{{.Empty}}</p>{{end}}
+{{end}}

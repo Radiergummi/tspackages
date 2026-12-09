@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"tailscale.com/tailcfg"
 )
 
 // ValidateOptions loosen validation for tests. Configuration never sets them.
@@ -31,6 +33,15 @@ func ValidateWith(c *Config, opts ValidateOptions) error {
 	if c.Tailscale.StateDir == "" {
 		add("tailscale.state_dir is required") // it holds the node and TLS keys
 	}
+	if s := c.Tailscale.Service; s != "" {
+		if tailcfg.ServiceName(s).Validate() != nil {
+			add("tailscale.service %q must be svc:<name>, the name a lowercase DNS label", s)
+		} else if strings.EqualFold(tailcfg.ServiceName(s).WithoutPrefix(), c.Tailscale.Hostname) {
+			// MagicDNS would resolve the node for the Service's name.
+			add("tailscale.service %q must not have the node's name (tailscale.hostname)", s)
+		}
+	}
+	errs = append(errs, validateGitHubApp(c)...)
 	errs = append(errs, validateStores(&c.Storage)...)
 	errs = append(errs, validateStateDir(c)...)
 	errs = append(errs, validateWorkDir(c)...)
@@ -223,7 +234,10 @@ func normPrefix(p string) string {
 func validateSources(eco string, sources []Source, stores map[string]StoreConfig, opts ValidateOptions) []error {
 	var errs []error
 	seen := map[string]bool{}
-	type claim struct{ pattern, source string }
+	type claim struct {
+		pattern, source string
+		storage         bool
+	}
 	var earlier []claim // claims of the sources before s
 	unclaimed := 0
 	rules := ecosystems[eco]
@@ -254,11 +268,17 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 					add("claim %q overlaps claim %q of earlier source %q; uploads matching both would never be served (list the storage source first)", c, e.pattern, e.source)
 					break
 				}
+				// A storage source accepts and discards an uploaded
+				// maven-metadata.xml; any other source refuses it.
+				if !e.storage && rules.readingsOverlap != nil && rules.readingsOverlap(c, e.pattern) {
+					add("claim %q and claim %q of earlier source %q both claim some maven-metadata.xml paths, as group and as artifact; deploys of those would fail (list the storage source first)", c, e.pattern, e.source)
+					break
+				}
 			}
 		}
 		for _, c := range s.Claims {
 			if rules.validClaim(c) {
-				earlier = append(earlier, claim{c, s.Name})
+				earlier = append(earlier, claim{c, s.Name, s.Type == "storage"})
 			}
 		}
 		if slices.Contains(rules.types, s.Type) {
@@ -276,6 +296,9 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 		}
 		if s.PollInterval < 0 {
 			add("poll_interval must not be negative")
+		}
+		if s.GitHubApp && s.Type != "git" {
+			add("github_app: true is only for git sources")
 		}
 		switch s.Type {
 		case "git", "storage", "registry", "github":
@@ -323,6 +346,21 @@ func validateSources(eco string, sources []Source, stores map[string]StoreConfig
 			for host := range s.DownloadCredentials {
 				if !allowed[host] {
 					add("download_credentials host %q is not in fetch_hosts", host)
+				}
+			}
+			if s.Credentials != nil && s.Credentials.GitHubApp {
+				add("credentials: github_app is only for download_credentials")
+			}
+			for host, cr := range s.DownloadCredentials {
+				if !cr.GitHubApp {
+					continue
+				}
+				// Its tokens are GitHub's: sent anywhere else, they would leak.
+				if credHost(host) != "api.github.com" {
+					add("download_credentials host %q: github_app is only for api.github.com", host)
+				}
+				if cr.Bearer != "" || cr.Username != "" || cr.Password != "" {
+					add("download_credentials host %q: github_app excludes bearer, username and password", host)
 				}
 			}
 		case "git", "github": // checked by the ecosystem's source hook
@@ -413,6 +451,18 @@ func mavenOverlap(a, b string) bool {
 		return false
 	}
 	return !aHas || !bHas || globsOverlap(aa, ba)
+}
+
+// mavenReadingsOverlap reports whether some maven-metadata.xml path matches
+// claim a in its artifact reading ("<g>:<a>") and claim b in its group
+// reading ("<g>.<a>", matched by b's group part alone). Neither is "*".
+func mavenReadingsOverlap(a, b string) bool {
+	ag, aa, ok := strings.Cut(a, ":")
+	if !ok {
+		aa = "*"
+	}
+	bg, _, _ := strings.Cut(b, ":")
+	return globsOverlap(ag+"."+aa, bg)
 }
 
 // mavenGroupsOverlap reports whether some group matches both group patterns:
@@ -506,4 +556,28 @@ func validateTags(s Source, add func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// validateGitHubApp checks the github_app block and that every github_app:
+// true has one to use.
+func validateGitHubApp(c *Config) []error {
+	var errs []error
+	if a := c.GitHubApp; a != nil && (a.ClientID == "" || a.InstallationID <= 0 || a.PrivateKey == "") {
+		errs = append(errs, errors.New("github_app: client_id, installation_id and private_key are required"))
+	}
+	if c.GitHubApp != nil {
+		return errs
+	}
+	for _, eco := range slices.Sorted(maps.Keys(c.Ecosystems)) {
+		for _, s := range c.Ecosystems[eco].Sources {
+			uses := s.GitHubApp
+			for _, cr := range s.DownloadCredentials {
+				uses = uses || cr.GitHubApp
+			}
+			if uses {
+				errs = append(errs, fmt.Errorf("%s source %q: github_app: true needs the top-level github_app", eco, s.Name))
+			}
+		}
+	}
+	return errs
 }

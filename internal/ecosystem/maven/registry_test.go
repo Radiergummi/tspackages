@@ -233,6 +233,44 @@ func TestFileVerifiedAndCached(t *testing.T) {
 	}
 }
 
+func TestHeadFetchesNoFile(t *testing.T) {
+	e := newRegEnv(t)
+	ctx := context.Background()
+	e.up.set(upJar, jarData)
+	e.up.set(upJar+".sha1", sha1Hex(jarData))
+	p := mustPath(t, upJar)
+
+	f, err := e.src.Head(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Body != nil || f.Size != -1 || f.Digests.SHA1 != sha1Hex(jarData) || !f.Immutable {
+		t.Fatalf("uncached head = %+v", f)
+	}
+	if n := e.up.count(upJar); n != 0 {
+		t.Fatalf("jar fetched %d times for HEAD", n)
+	}
+
+	if _, err := readFile(e.src.File(ctx, p)); err != nil {
+		t.Fatal(err)
+	}
+	e.relay.Wait()
+	f, err = e.src.Head(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Body != nil || f.Size != int64(len(jarData)) || f.Digests != allDigests(jarData) || !f.Modified.Equal(upModified) {
+		t.Fatalf("cached head = %+v", f)
+	}
+	if n := e.up.count(upJar); n != 1 {
+		t.Fatalf("jar fetched %d times", n)
+	}
+
+	if _, err := e.src.Head(ctx, mustPath(t, "/com/matchory/lib/1.0/lib-1.0-sources.jar")); !errors.Is(err, resolve.ErrNotFound) {
+		t.Fatalf("missing head: %v", err)
+	}
+}
+
 func TestTamperedFile(t *testing.T) {
 	e := newRegEnv(t)
 	e.up.set(upJar, jarData+" tampered")
@@ -628,6 +666,29 @@ func TestUpstreamURLEscaped(t *testing.T) {
 
 // TestReleaseChecksumPermanent: a release file's .sha1 is fetched once;
 // a non-timestamped SNAPSHOT file's is refreshed after the TTL.
+// A release's mapping is permanent only while its bytes verify: a mismatch
+// drops it, so the next request reads the upstream's .sha1 again.
+func TestMismatchDropsChecksum(t *testing.T) {
+	e := newRegEnv(t)
+	ctx := context.Background()
+	p := mustPath(t, upJar)
+	e.up.set(upJar, jarData)
+	e.up.set(upJar+".sha1", sha1Hex("other bytes"))
+	if _, err := readFile(e.src.File(ctx, p)); !errors.Is(err, relay.ErrDigestMismatch) {
+		t.Fatalf("wrong .sha1: err = %v", err)
+	}
+	e.relay.Wait()
+
+	e.up.set(upJar+".sha1", sha1Hex(jarData))
+	if b, err := readFile(e.src.File(ctx, p)); err != nil || string(b) != jarData {
+		t.Fatalf("corrected .sha1: %q, %v", b, err)
+	}
+	e.relay.Wait()
+	if n := e.up.count(upJar + ".sha1"); n != 2 {
+		t.Errorf(".sha1 fetched %d times, want 2", n)
+	}
+}
+
 func TestReleaseChecksumPermanent(t *testing.T) {
 	e := newRegEnv(t)
 	ctx := context.Background()
