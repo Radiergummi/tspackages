@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -460,5 +462,53 @@ func TestBuildMaven(t *testing.T) {
 	}
 	if w := do(h, "GET", "/setup/maven", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/maven/") {
 		t.Fatalf("setup guide lacks the registry URL: %d", w.Code)
+	}
+}
+
+// The web interface lists what the configured sources serve: an uploaded
+// package shows on the start page, has a page of its own and one per
+// version, each built from the real source's data.
+func TestBuildServesCatalog(t *testing.T) {
+	cfg := fsConfig(t)
+	cfg.Ecosystems["composer"] = config.Ecosystem{Sources: []config.Source{
+		{Name: "hosted", Type: "storage", Claims: []string{"acme/*"}, Store: "main"},
+	}}
+	h, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"],"write":["composer:acme/*"]}`), quiet, Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zip := testutil.ZipOf(t, map[string]string{"composer.json": `{"name":"acme/pkg","description":"A package","license":"MIT","require":{"php":">=8.3"}}`})
+	if w := do(h, "PUT", "/composer/upload/acme/pkg/1.2.0", bytes.NewReader(zip)); w.Code != http.StatusCreated {
+		t.Fatalf("PUT upload = %d %s", w.Code, w.Body)
+	}
+	startLoops(t, start)
+	home := eventually(t, "the package on the start page", func() *httptest.ResponseRecorder { return do(h, "GET", "/", nil) },
+		func(w *httptest.ResponseRecorder) bool {
+			return w.Code == http.StatusOK && strings.Contains(w.Body.String(), "acme/pkg")
+		})
+	for _, want := range []string{`href="/packages/composer/acme/pkg"`, "A package", "1.2.0", "1 private package you can read"} {
+		if !strings.Contains(home.Body.String(), want) {
+			t.Errorf("start page lacks %q", want)
+		}
+	}
+	pkg := do(h, "GET", "/packages/composer/acme/pkg", nil)
+	if pkg.Code != http.StatusOK || !strings.Contains(testutil.PageText(pkg.Body.String()), "composer require acme/pkg:^1.2") {
+		t.Fatalf("package page = %d:\n%s", pkg.Code, pkg.Body)
+	}
+	for _, want := range []string{"MIT", "PHP &gt;=8.3", "hosted (storage)", "Read and publish"} {
+		if !strings.Contains(pkg.Body.String(), want) {
+			t.Errorf("package page lacks %q", want)
+		}
+	}
+	version := do(h, "GET", "/packages/composer/acme/pkg?version=1.2.0", nil)
+	sum := sha256.Sum256(zip)
+	if version.Code != http.StatusOK || !strings.Contains(version.Body.String(), hex.EncodeToString(sum[:])) {
+		t.Fatalf("version page = %d, or it lacks the archive's sha256:\n%s", version.Code, version.Body)
+	}
+	if w := do(h, "GET", "/search?q=package", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "acme/pkg") {
+		t.Errorf("search = %d", w.Code)
+	}
+	if w := do(h, "GET", "/packages/composer/acme/nope", nil); w.Code != http.StatusNotFound {
+		t.Errorf("unknown package = %d", w.Code)
 	}
 }

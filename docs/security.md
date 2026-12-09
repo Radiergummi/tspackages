@@ -409,5 +409,30 @@ whole only up to their caps. The caps:
 - The request's `Host` header is echoed into the setup guides' code blocks,
   escaped. A caller who sends a false `Host` sees it in their own page
   only.
+- The catalog shows a package, a version, a file, a dependency link or a
+  "used by" entry only to a caller whose rules let them read that package,
+  with the same check the ecosystem's own endpoint applies. The check runs
+  before any source is asked, and a package the caller may not read gets
+  the same `404` page, byte for byte, as one that doesn't exist. Lists,
+  counts and search results are built after filtering.
+- No page causes an upstream request. Lists and search read a snapshot of
+  the `git` and `storage` sources that a background loop refreshes every 30
+  seconds; a package's page reads the source's own stored data. Describing
+  a Go version never builds one.
+- Whoever may read a package sees who published each version: the login
+  or tags and the device name from the provenance record. A git remote is
+  shown with its credentials removed.
+- A manifest's homepage and repository are shown as links only when they
+  are `http` or `https` URLs, and are never fetched.
+- When a `registry` source that claims a private package's name is listed
+  before the source that serves it, the package's page says so: clients
+  get that registry's package of the name whenever it has one. The notice
+  comes from the configuration alone.
+- Code blocks are syntax-highlighted on the server (`internal/highlight`,
+  with chroma). The output is the escaped text in `<span>` elements that
+  carry a class each and never a style, so the policy above stays as strict.
+  A block is highlighted only when its language is named and known and it
+  is at most 64KiB; highlighting one block is cut off after half a second,
+  and the block is then shown as plain text.
 - `/access` shows a caller their own login or tags, device name and rules,
   and those of no other caller.

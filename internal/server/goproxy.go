@@ -176,6 +176,8 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 		Ecosystem: "go",
 		Title:     "Go",
 		Match:     goproxy.Match,
+		Catalog:   goproxy.NewCatalog(gitSrcs),
+		Use:       goproxy.Use,
 		Client:    "Go",
 		Noun:      "module",
 		Language:  "Go",
@@ -184,7 +186,7 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 			{
 				Title: "Point Go at this registry",
 				Intro: pointIntro,
-				Code:  []web.Code{{Text: code}},
+				Code:  []web.Code{{Lang: "bash", Text: code}},
 			},
 			{
 				Title: "Add a module",
@@ -194,7 +196,7 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 			{
 				Title: "Use it in CI",
 				Intro: web.CIIntro + " Set the same variables in the job's environment.",
-				Code:  []web.Code{{Text: env}},
+				Code:  []web.Code{{Lang: "bash", Text: env}},
 			},
 		},
 		MovedPackage: func(m pins.MovedTag) string {

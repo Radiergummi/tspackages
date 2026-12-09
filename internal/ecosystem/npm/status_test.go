@@ -11,6 +11,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/ecosystem"
 	"github.com/radiergummi/tspackages/internal/ecosystem/npm"
 	"github.com/radiergummi/tspackages/internal/identity"
+	"github.com/radiergummi/tspackages/internal/testutil"
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
@@ -21,11 +22,11 @@ func (fakeEco) Mount(*http.ServeMux) {}
 
 var _ ecosystem.Ecosystem = fakeEco{}
 
-// statusPage is the status page followed by the setup guide, as the caller
-// with the read rules sees them.
+// statusPage is the status page followed by the setup guide's text, as the
+// caller with the read rules sees them.
 func statusPage(t *testing.T, read ...string) string {
 	t.Helper()
-	return page(t, "/status", read...) + page(t, "/setup/npm", read...)
+	return page(t, "/status", read...) + testutil.PageText(page(t, "/setup/npm", read...))
 }
 
 func page(t *testing.T, path string, read ...string) string {

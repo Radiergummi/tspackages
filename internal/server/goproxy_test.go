@@ -97,7 +97,7 @@ func TestBuildWiresGo(t *testing.T) {
 	if w := do(h, "GET", "/go/sumdb/sum.golang.org/supported", nil); w.Code != http.StatusOK {
 		t.Fatalf("GET supported = %d %s", w.Code, w.Body)
 	}
-	if w := do(h, "GET", "/setup/go", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go env -w GOPROXY=https://example.com/go") {
+	if w := do(h, "GET", "/setup/go", nil); w.Code != http.StatusOK || !strings.Contains(testutil.PageText(w.Body.String()), "go env -w GOPROXY=https://example.com/go") {
 		t.Fatalf("setup guide lacks the go env commands: %d %s", w.Code, w.Body)
 	}
 	w := do(h, "GET", "/status", nil)
@@ -229,11 +229,11 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/setup/go", nil).Body.String()
+		body := testutil.PageText(do(h, "GET", "/setup/go", nil).Body.String())
 		for _, want := range []string{
 			"go env -w GOPROXY=https://example.com/go\ngo env -w GONOSUMDB=github.com/acme,github.com/Acme/SDK\ngo env -u GOPRIVATE GONOPROXY",
-			"without <code>,direct</code>: a 404 for a private module would fall through to the version control host.",
-			"export GOPROXY=https://example.com/go\nexport GONOSUMDB=github.com/acme,github.com/Acme/SDK</code>",
+			"without ,direct: a 404 for a private module would fall through to the version control host.",
+			"export GOPROXY=https://example.com/go\nexport GONOSUMDB=github.com/acme,github.com/Acme/SDK\n",
 			"served after the next sync",
 		} {
 			if !strings.Contains(body, want) {
@@ -255,7 +255,7 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/setup/go", nil).Body.String()
+		body := testutil.PageText(do(h, "GET", "/setup/go", nil).Body.String())
 		if !strings.Contains(body, "go env -w GOPROXY=https://example.com/go\ngo env -u GOPRIVATE GONOPROXY") || strings.Contains(body, "GONOSUMDB") {
 			t.Errorf("setup guide lacks the commands without GONOSUMDB:\n%s", body)
 		}

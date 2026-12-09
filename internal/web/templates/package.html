@@ -1,0 +1,42 @@
+{{define "content"}}<p class="crumbs"><a href="/">Packages</a> / <a href="/packages/{{.Data.Ecosystem}}">{{.Data.EcoTitle}}</a></p>
+<div class="cols">
+<div>
+<h1>{{.Data.Name}}</h1>
+{{if .Data.Description}}<p class="lede">{{.Data.Description}}</p>
+{{end}}{{template "use" .Data.Use}}{{if .Data.Use}}<p class="hint">{{.Data.Client}} has to know this registry first. <a href="/setup/{{.Data.Ecosystem}}">Set up {{.Data.Client}}</a></p>
+{{end}}{{range .Data.Notices}}<p class="notice">{{template "icon" "triangle-alert"}}<span>{{.}}</span></p>
+{{end}}<ul class="sections" aria-label="Sections">
+{{range .Data.Tabs}}<li><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{template "icon" .Icon}}{{.Label}} <span class="count">{{.Count}}</span></a></li>
+{{end}}</ul>
+{{if eq .Data.Tab "versions"}}{{if .Data.Versions}}<ul class="versions all">
+{{template "versions" .Data.Versions}}</ul>
+{{template "pager" .Data.Pager}}{{else}}<p class="muted">No versions.</p>
+{{end}}{{else if eq .Data.Tab "requires"}}{{if .Data.Requires}}{{template "deps" .Data.Requires}}{{else}}<p class="muted">The latest version requires nothing.</p>
+{{end}}{{else}}{{if .Data.UsedBy}}{{template "pkglist" .Data.UsedBy}}{{else}}<p class="muted">Nothing you can read here requires this.</p>
+{{end}}{{end}}</div>
+<aside class="rail" aria-label="Details">
+{{if .Data.Rail}}<section aria-labelledby="r-versions">
+<h2 id="r-versions">Versions</h2>
+<ul class="versions">
+{{template "versions" .Data.Rail}}</ul>
+{{if gt .Data.VersionCount (len .Data.Rail)}}<a class="more" href="{{.Data.AllVersionsURL}}">All {{.Data.VersionCount}} versions</a>
+{{end}}</section>
+{{end}}{{if .Data.Tags}}<section aria-labelledby="r-tags">
+<h2 id="r-tags">Tags</h2>
+<dl>
+{{range .Data.Tags}}<dt>{{.Tag}}</dt><dd><a href="{{.URL}}">{{.Version}}</a></dd>
+{{end}}</dl>
+</section>
+{{end}}<section aria-labelledby="r-details">
+<h2 id="r-details">Details</h2>
+<dl>
+{{if .Data.License}}<dt>License</dt><dd>{{.Data.License}}</dd>
+{{end}}{{if .Data.Runtime}}<dt>Requires</dt><dd>{{.Data.Runtime}}</dd>
+{{end}}{{if .Data.Source}}<dt>Served by</dt><dd>{{.Data.Source}}</dd>
+{{end}}<dt>Your access</dt>
+<dd>{{.Data.Access}}</dd>
+</dl>
+</section>
+</aside>
+</div>
+{{end}}

@@ -1,0 +1,10 @@
+{{define "content"}}<h1>Search</h1>
+{{template "searchform" .Data}}
+<div id="results">
+{{template "results" .}}</div>
+{{end}}
+{{define "results"}}<p id="count">{{if .Data.Count}}{{plural .Data.Count "result"}}{{else}}No results{{end}}</p>
+<ul class="filter" aria-label="Where to search">
+{{range .Data.Scopes}}<li><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Title}}</a> <span class="count">{{.Count}}</span></li>
+{{end}}</ul>
+{{if .Data.Rows}}{{template "pkglist" .Data.Rows}}{{template "pager" .Data.Pager}}{{end}}{{end}}

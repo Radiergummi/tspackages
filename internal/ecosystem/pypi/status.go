@@ -12,17 +12,23 @@ func StatusSection(conflicts func() []Conflict, skipped func() []Skipped) web.Se
 		Ecosystem: "pypi",
 		Title:     "PyPI",
 		Match:     Match,
-		Client:    "pip and uv",
-		Noun:      "package",
-		Language:  "Python",
-		Summary:   "Install and publish private Python packages with pip, uv and twine, without index credentials.",
+		Use:       Use,
+		// Rules match the PEP 503 name; an invalid one matches nothing.
+		Key: func(name string) string {
+			n, _ := Normalize(name)
+			return n
+		},
+		Client:   "pip and uv",
+		Noun:     "package",
+		Language: "Python",
+		Summary:  "Install and publish private Python packages with pip, uv and twine, without index credentials.",
 		Guide: []web.Step{
 			{
 				Title: "Point pip or uv at this registry",
 				Intro: "Use this registry as the only index. Don't add it as an extra index next to PyPI: an installer that asks two indexes for one name can be handed the wrong package.",
 				Code: []web.Code{
-					{Label: "pip", File: "pip.conf", Text: "[global]\nindex-url = https://{{host}}/pypi/simple/"},
-					{Label: "uv", File: "pyproject.toml", Text: "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true"},
+					{Label: "pip", File: "pip.conf", Lang: "ini", Text: "[global]\nindex-url = https://{{host}}/pypi/simple/"},
+					{Label: "uv", File: "pyproject.toml", Lang: "toml", Text: "[[tool.uv.index]]\nname = \"tspackages\"\nurl = \"https://{{host}}/pypi/simple/\"\ndefault = true"},
 				},
 			},
 			{

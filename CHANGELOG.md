@@ -36,14 +36,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `maven-metadata.xml` (a group's plugin list) needs a rule for the whole
   group, `maven:<group>` or `maven:<group>:*`. The status page lists
   upstream release and timestamped files that changed.
-- A web interface. `/setup/<ecosystem>` is a setup
+- A web interface. `/` lists the private packages a device may read, per
+  ecosystem, with a search over names, descriptions and keywords. A
+  package's page shows how to add it, its versions, what it requires and
+  which packages here require it; a version's page shows its files with
+  sizes and digests and where they came from. A package a device may not
+  read answers like one that doesn't exist. `/setup/<ecosystem>` is a setup
   guide per configured ecosystem, with the registry's host filled in:
   point the client at the registry, add a package, publish one, use it in
   CI. `/access` shows a device who the registry takes it for and which
-  names it may read and publish. Code blocks get a copy button, and guides
-  with several clients (npm and pnpm, pip and uv, Maven and Gradle)
-  remember the one you chose; everything works without JavaScript. Fonts,
-  icons, stylesheet and script are embedded in the binary.
+  names it may read and publish. Code blocks are syntax-highlighted and get
+  a copy button, guides with several clients (npm and pnpm, pip and uv,
+  Maven and Gradle) remember the one you chose, and search shows results
+  while you type; everything works without JavaScript. Fonts, icons,
+  stylesheet and script are embedded in the binary.
 
 ### Changed
 

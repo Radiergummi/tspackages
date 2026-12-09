@@ -1,0 +1,29 @@
+{{define "pkglist"}}<ul class="pkgs">
+{{range .}}<li><span class="what"><a class="name" href="{{.URL}}">{{.Name}}</a>{{if .In}} <span class="in">{{.In}}</span>{{end}}{{if .Withheld}} <span class="flag">not served</span>{{end}}</span>{{if .Latest}}<span class="ver">{{.Latest}}</span>{{end}}{{if .When}}<time class="when" datetime="{{.ISO}}">{{.When}}</time>{{end}}{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}</li>
+{{end}}</ul>
+{{end}}
+{{define "pager"}}{{if or .Prev .Next}}<nav class="pager" aria-label="Pages">{{if .Prev}}<a rel="prev" href="{{.Prev}}">Previous</a>{{end}}{{if .Next}}<a rel="next" href="{{.Next}}">Next</a>{{end}}</nav>
+{{end}}{{end}}
+{{define "searchform"}}<form class="search" role="search" action="/search" method="get">
+<span class="field">{{template "icon" "search"}}<input type="search" name="q" value="{{.Query}}" aria-label="Search packages" autocomplete="off" maxlength="100"></span>
+{{if .Ecosystem}}<input type="hidden" name="eco" value="{{.Ecosystem}}">
+{{end}}<button class="btn" type="submit">Search</button>
+</form>
+{{end}}
+{{define "use"}}{{if .}}<div class="use"{{if gt (len .) 1}} data-variants{{end}}>
+{{range .}}<section data-variant="{{.Label}}">
+{{if .Label}}<h3>{{.Label}}</h3>
+{{end}}{{if .File}}<p class="file">{{.File}}</p>
+{{end}}<pre data-copy><code>{{highlight .Lang .Text}}</code></pre>
+</section>
+{{end}}</div>
+{{end}}{{end}}
+{{define "deps"}}<ul class="deps">
+{{range .}}<li>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}<span>{{.Name}}</span>{{end}}{{if .Constraint}} <span class="constraint">{{.Constraint}}</span>{{end}}{{if .Kind}} <span class="kind">{{.Kind}}</span>{{end}}</li>
+{{end}}</ul>
+{{end}}
+{{define "versions"}}{{range .}}<li><a href="{{.URL}}">{{.Version}}</a>{{range .Flags}} <span class="flag">{{.}}</span>{{end}}{{if .When}}<time class="when" datetime="{{.ISO}}">{{.When}}</time>{{end}}</li>
+{{end}}{{end}}
+{{define "stale"}}{{if eq .Stale "loading"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s is still loading. Reload in a few seconds.</span></p>
+{{else if eq .Stale "failed"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s couldn't be refreshed, so it may be incomplete or out of date. <a href="/status">See the status page</a></span></p>
+{{end}}{{end}}

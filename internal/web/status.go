@@ -2,10 +2,12 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -31,6 +33,10 @@ type Web struct {
 	moved      func() []pins.MovedTag
 	sections   []Section
 	ready      func(ctx context.Context) error
+	refresh    time.Duration
+	// catalogTimeout bounds one catalog's part of a refresh.
+	catalogTimeout time.Duration
+	snap           atomic.Pointer[snapshot]
 
 	readyTimeout time.Duration
 }
@@ -40,9 +46,16 @@ type Web struct {
 type Options struct {
 	Hostname   string // fallback host for client snippets when a request carries none
 	Capability string // the app capability; the 403 page names it
-	Ecosystems []ecosystem.Ecosystem
-	Sources    []StatusSource
-	Moved      func() []pins.MovedTag
+	// RefreshInterval is how often Run takes a new snapshot of the catalogs
+	// and the sources' health; 0 means 30 seconds.
+	RefreshInterval time.Duration
+	// CatalogTimeout bounds one ecosystem's catalog in a refresh; 0 means 25
+	// seconds. Each catalog keeps what it read, so a store too slow for one
+	// refresh is finished by the next ones.
+	CatalogTimeout time.Duration
+	Ecosystems     []ecosystem.Ecosystem
+	Sources        []StatusSource
+	Moved          func() []pins.MovedTag
 	// Sections describe the ecosystems' parts of the page, in display order.
 	Sections []Section
 	Ready    func(ctx context.Context) error
@@ -51,7 +64,7 @@ type Options struct {
 // New returns the pages and probes.
 func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
-		ready: o.Ready, readyTimeout: 5 * time.Second}
+		ready: o.Ready, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
 	}
@@ -63,7 +76,10 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.page(w.root))
+	mux.HandleFunc("GET /{$}", w.page(w.home))
+	mux.HandleFunc("GET /search", w.page(w.search))
+	mux.HandleFunc("GET /packages/{eco}", w.page(w.packages))
+	mux.HandleFunc("GET /packages/{eco}/{name...}", w.page(w.pkg))
 	mux.HandleFunc("GET /status", w.page(w.status))
 	mux.HandleFunc("GET /access", w.page(w.access))
 	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
@@ -161,9 +177,4 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Ca
 // hasAnyRule reports whether the rules hold at least one read or write entry.
 func hasAnyRule(rules []authz.Rule) bool {
 	return slices.ContainsFunc(rules, func(r authz.Rule) bool { return len(r.Read)+len(r.Write) > 0 })
-}
-
-// root leads to the setup guides: the start page has nothing of its own.
-func (w *Web) root(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
-	http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 }

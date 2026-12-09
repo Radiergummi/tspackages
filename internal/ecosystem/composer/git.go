@@ -97,7 +97,15 @@ type remoteResult struct {
 	ok       bool // indexed successfully at least once
 	pkg      string
 	versions []Version
-	sizes    map[string]int64 // archive size by commit, for the versions
+	sizes    map[string]int64      // archive size by commit, for the versions
+	info     map[string]commitInfo // by commit, for the versions
+}
+
+// commitInfo is what the catalog shows of a served commit and the metadata
+// Composer is served doesn't carry.
+type commitInfo struct {
+	sha256 string
+	time   time.Time // the commit's time; zero when the mirror doesn't have it
 }
 
 // sums are the hex digests of an archive.
@@ -112,13 +120,16 @@ type loaded struct {
 	meta map[string]any
 	d    sums
 	size int64
+	time time.Time // the commit's time; zero when it was loaded without its mirror
 }
 
 type gitIndex struct {
 	done      bool // first pass finished
 	pending   bool // some remote has never been indexed successfully
 	pkgs      map[string][]Version
-	sizes     map[string]int64 // archive size by commit, for the served versions
+	sizes     map[string]int64      // archive size by commit, for the served versions
+	info      map[string]commitInfo // by commit, for the served versions
+	remotes   map[string]string     // the remote each served package is built from
 	conflicts []Conflict
 }
 
@@ -343,7 +354,7 @@ type versionCollector struct {
 }
 
 func (g *GitSource) collector(m *gitmirror.Mirror, pkg string) *versionCollector {
-	return &versionCollector{g: g, m: m, res: remoteResult{ok: true, pkg: pkg, sizes: map[string]int64{}}, seen: map[string]bool{}}
+	return &versionCollector{g: g, m: m, res: remoteResult{ok: true, pkg: pkg, sizes: map[string]int64{}, info: map[string]commitInfo{}}, seen: map[string]bool{}}
 }
 
 // add records the version's provenance and appends it, unless a version with
@@ -360,6 +371,7 @@ func (c *versionCollector) add(ctx context.Context, version, normalized, commit 
 	}
 	c.seen[normalized] = true
 	c.res.sizes[commit] = l.size
+	c.res.info[commit] = commitInfo{sha256: l.d.sha256, time: l.time}
 	c.res.versions = append(c.res.versions, Version{
 		Package:   packageEntry(l.meta, c.res.pkg, version, normalized, commit, l.d.sha1),
 		Version:   version,
@@ -388,7 +400,7 @@ func (g *GitSource) oldestSync() time.Time {
 // dropped and reported as a conflict.
 func (g *GitSource) assemble() *gitIndex {
 	owners := map[string][]string{}
-	out := &gitIndex{done: true, pkgs: map[string][]Version{}, sizes: map[string]int64{}}
+	out := &gitIndex{done: true, pkgs: map[string][]Version{}, sizes: map[string]int64{}, info: map[string]commitInfo{}, remotes: map[string]string{}}
 	for i, r := range g.prev {
 		if !r.ok {
 			out.pending = true
@@ -400,7 +412,9 @@ func (g *GitSource) assemble() *gitIndex {
 	for _, r := range g.prev {
 		if r.pkg != "" && len(owners[r.pkg]) == 1 && len(r.versions) > 0 {
 			out.pkgs[r.pkg] = r.versions
+			out.remotes[r.pkg] = owners[r.pkg][0]
 			maps.Copy(out.sizes, r.sizes)
+			maps.Copy(out.info, r.info)
 		}
 	}
 	for pkg, remotes := range owners {
@@ -701,6 +715,11 @@ func (g *GitSource) load(ctx context.Context, m *gitmirror.Mirror, commit string
 	if err != nil {
 		return loaded{}, err
 	}
+	// The catalog shows when a version was committed. A commit the mirror
+	// lacks has no time.
+	if t, terr := m.CommitTime(ctx, commit); terr == nil {
+		l.time = t
+	}
 	g.loaded[commit] = l
 	return l, nil
 }
@@ -916,4 +935,16 @@ func (g *GitSource) Dist(ctx context.Context, name, version, reference string) (
 		return Artifact{}, fmt.Errorf("composer git: stored archive of %s %s is %d bytes, expected %d", name, version, info.Size, size)
 	}
 	return Artifact{Body: rc, Size: info.Size}, nil
+}
+
+// movedTags is the set of the remote's tags that moved upstream after they
+// were pinned.
+func (g *GitSource) movedTags(remote string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range g.pins.Moved() {
+		if m.Ecosystem == ecoName && m.Source == g.name && m.Remote == remote {
+			out[m.Tag] = true
+		}
+	}
+	return out
 }

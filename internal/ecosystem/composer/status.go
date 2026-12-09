@@ -17,6 +17,7 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 		Ecosystem: "composer",
 		Title:     "Composer",
 		Match:     Match,
+		Use:       Use,
 		Client:    "Composer",
 		Noun:      "package",
 		Language:  "PHP",
@@ -25,7 +26,7 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 			{
 				Title: "Point Composer at this registry",
 				Intro: template.HTML("Add the registry to <code>composer.json</code> and switch Packagist off, so every name resolves here. No <code>auth.json</code> is needed."),
-				Code: []web.Code{{File: "composer.json", Text: "{\n" +
+				Code: []web.Code{{File: "composer.json", Lang: "json", Text: "{\n" +
 					"  \"repositories\": [\n" +
 					"    {\"type\": \"composer\", \"url\": \"https://{{host}}/composer\"},\n" +
 					"    {\"packagist.org\": false}\n" +

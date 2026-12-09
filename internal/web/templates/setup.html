@@ -20,5 +20,5 @@
 </dl>
 {{end}}
 {{define "code"}}{{if .File}}<p class="file">{{.File}}</p>
-{{end}}<pre data-copy><code>{{.Text}}</code></pre>
+{{end}}<pre data-copy><code>{{highlight .Lang .Text}}</code></pre>
 {{end}}

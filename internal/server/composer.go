@@ -75,5 +75,7 @@ func buildComposer(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return ""
 		})
+	b.section.Catalog = composer.NewCatalog(sources)
+	b.section.Shadowed = shadowed(e, b.section.Match)
 	return b, nil
 }

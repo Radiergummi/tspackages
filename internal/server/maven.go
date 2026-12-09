@@ -33,7 +33,7 @@ func buildMaven(sh *shared, e config.Ecosystem) (built, error) {
 			regs = append(regs, src)
 		}
 	}
-	return built{
+	b := built{
 		eco:    maven.New(sources, maxUpload, sh.uploadDir, sh.log),
 		status: status,
 		section: maven.StatusSection(func() []maven.ChangedFile {
@@ -43,5 +43,8 @@ func buildMaven(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return out
 		}),
-	}, nil
+	}
+	b.section.Catalog = maven.NewCatalog(sources)
+	b.section.Shadowed = shadowed(e, b.section.Match)
+	return b, nil
 }

@@ -155,3 +155,38 @@ func TestSetupNeedsARule(t *testing.T) {
 		t.Errorf("code %d", rec.Code)
 	}
 }
+
+func TestSetupCodeIsHighlighted(t *testing.T) {
+	body := serve(t, setupWeb(), "/setup/composer", reader()).Body.String()
+	_, rest, ok := strings.Cut(body, `<p class="file">composer.json</p>`)
+	if !ok {
+		t.Fatal("no composer.json block")
+	}
+	block, _, _ := strings.Cut(rest, "</pre>")
+	for _, want := range []string{"<pre data-copy><code>", `<span class="nt">&#34;repositories&#34;</span>`, "https://pkgs.tail.ts.net/composer"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("block lacks %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(body, "style=") {
+		t.Error("highlighting added a style attribute")
+	}
+}
+
+func TestSetupPlainCodeStaysPlain(t *testing.T) {
+	sec := goSection(nil, web.Step{Title: "One", Code: []web.Code{{Text: `{"a": "<b>"}`}}})
+	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{sec}})
+	body := serve(t, w, "/setup/go", goReader("*")).Body.String()
+	if !strings.Contains(body, "<pre data-copy><code>{&#34;a&#34;: &#34;&lt;b&gt;&#34;}</code></pre>") {
+		t.Errorf("a block without a language is not plain escaped text:\n%s", body)
+	}
+}
+
+func TestSetupHostIsEscapedInHighlightedCode(t *testing.T) {
+	sec := goSection(nil, web.Step{Title: "One", Code: []web.Code{{Lang: "bash", Text: "export GOPROXY=https://{{host}}/go"}}})
+	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{sec}})
+	body := serveHost(t, w, `a"><script>x</script>`, goReader("*"), "/setup/go").Body.String()
+	if strings.Contains(body, "<script>x") {
+		t.Error("the host reached a highlighted block unescaped")
+	}
+}
