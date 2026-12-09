@@ -479,6 +479,15 @@ func TestCaseCollision(t *testing.T) {
 	})
 }
 
+func TestCaseNotReservedByRefusedUpload(t *testing.T) {
+	drivers(t, func(t *testing.T, d func(t *testing.T) storage.Driver) {
+		e := newStEnv(t, d(t))
+		bad := pom(`<groupId>com.Matchory</groupId><artifactId>lib</artifactId><version>${revision}</version>`)
+		wantRequestError(t, "unflattened POM", e.deploy(t, "com/Matchory/lib/1.0/lib-1.0.pom", bad), 400, "unresolved property")
+		e.mustDeploy(t, relDir+"lib-1.0.pom", libPOM("1.0", ""))
+	})
+}
+
 func TestIndexRebuild(t *testing.T) {
 	drivers(t, func(t *testing.T, d func(t *testing.T) storage.Driver) {
 		e := newStEnv(t, d(t))
