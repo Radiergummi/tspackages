@@ -8,7 +8,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is Maven's part of the status page. A nil changed reports
+// StatusSection is Maven's part of the pages. A nil changed reports
 // nothing.
 func StatusSection(changed func() []ChangedFile) web.Section {
 	return web.Section{

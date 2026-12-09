@@ -53,7 +53,7 @@ func TestStylesheetReferencesHashedFonts(t *testing.T) {
 }
 
 func TestAssetUnknownOrUnhashedIs404(t *testing.T) {
-	for _, p := range []string{"/assets/app.css", "/assets/app.000000000000.css", "/assets/LICENSES.md", "/assets/..%2fstatus.go", "/assets/"} {
+	for _, p := range []string{"/assets/app.css", "/assets/app.000000000000.css", "/assets/LICENSES.txt", "/assets/OFL-next.txt", "/assets/..%2fstatus.go", "/assets/"} {
 		if rec := serve(t, newWeb(nil), p, reader()); rec.Code != 404 {
 			t.Errorf("%s: code %d, want 404", p, rec.Code)
 		}

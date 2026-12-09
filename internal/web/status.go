@@ -1,4 +1,4 @@
-// Package web serves the status page, health probes and metrics.
+// Package web serves the web interface, health probes and metrics.
 package web
 
 import (
@@ -35,7 +35,7 @@ type Web struct {
 	readyTimeout time.Duration
 }
 
-// Options configures the status endpoints. Nil functions report nothing,
+// Options configures the pages and probes. Nil functions report nothing,
 // and a nil Ready is always ready.
 type Options struct {
 	Hostname   string // fallback host for client snippets when a request carries none
@@ -48,7 +48,7 @@ type Options struct {
 	Ready    func(ctx context.Context) error
 }
 
-// New returns the status endpoints.
+// New returns the pages and probes.
 func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
 		ready: o.Ready, readyTimeout: 5 * time.Second}

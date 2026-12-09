@@ -31,7 +31,7 @@ func TestSetupRendersStepsWithHost(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		"<h1>Set up Composer</h1>", `<ol class="steps">`, "https://pkgs.tail.ts.net/composer", "<pre data-copy><code>",
+		"<h1>Set up Composer</h1>", `<ol class="steps" role="list">`, "https://pkgs.tail.ts.net/composer", "<pre data-copy><code>",
 		"composer.json", `<a href="/setup" aria-current="page">`,
 	} {
 		if !strings.Contains(body, want) {

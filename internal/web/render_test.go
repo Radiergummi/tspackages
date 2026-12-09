@@ -94,3 +94,28 @@ func TestLayoutCarriesWhatTheScriptNeeds(t *testing.T) {
 		}
 	}
 }
+
+// The person who lands on the 403 page needs to know how to write the grant.
+func TestForbiddenPageLinksToThePolicyDocs(t *testing.T) {
+	body := serve(t, newWeb(nil), "/status", &identity.Caller{Login: "a@b"}).Body.String()
+	if !strings.Contains(body, `href="https://github.com/radiergummi/tspackages#tailnet-policy"`) {
+		t.Errorf("403 page does not link to the tailnet policy documentation:\n%s", body)
+	}
+}
+
+// A page that doesn't exist and one the caller may not see must not differ.
+func TestNotFoundPagesAreIdentical(t *testing.T) {
+	a, b := serve(t, setupWeb(), "/setup/nope", reader()), serve(t, setupWeb(), "/setup/other", reader())
+	if a.Code != 404 || b.Code != 404 {
+		t.Fatalf("codes %d, %d", a.Code, b.Code)
+	}
+	if a.Body.String() != b.Body.String() {
+		t.Error("two 404 pages differ")
+	}
+	if got := a.Header().Get("Content-Security-Policy"); got != web.CSP {
+		t.Errorf("404 page CSP %q", got)
+	}
+	if got := a.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("404 page Cache-Control %q", got)
+	}
+}

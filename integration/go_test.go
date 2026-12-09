@@ -648,7 +648,7 @@ func TestMovedTagStillServed(t *testing.T) {
 	m := filepath.Join(r.repos, "acme", "m.git")
 	moved := r.commit(m, map[string]string{"m.go": "package m\n\nconst Version = \"moved\"\n"})
 	testutil.Git(t, m, "tag", "-f", "v1.0.0")
-	r.waitFor("/", moved) // listed under moved tags
+	r.waitFor("/status", moved) // listed under moved tags
 	d, err := r.client(true).download(modM + "@v1.0.0")
 	if err != nil {
 		t.Fatal(err)

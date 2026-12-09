@@ -233,7 +233,8 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		for _, want := range []string{
 			"go env -w GOPROXY=https://example.com/go\ngo env -w GONOSUMDB=github.com/acme,github.com/Acme/SDK\ngo env -u GOPRIVATE GONOPROXY",
 			"without <code>,direct</code>: a 404 for a private module would fall through to the version control host.",
-			"GOPROXY=https://example.com/go\nGONOSUMDB=github.com/acme,github.com/Acme/SDK</code>",
+			"export GOPROXY=https://example.com/go\nexport GONOSUMDB=github.com/acme,github.com/Acme/SDK</code>",
+			"served after the next sync",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("setup guide lacks %q:\n%s", want, body)

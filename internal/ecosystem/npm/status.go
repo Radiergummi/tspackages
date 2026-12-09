@@ -8,7 +8,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is npm's part of the status page. A nil changed reports
+// StatusSection is npm's part of the pages. A nil changed reports
 // nothing.
 func StatusSection(changed func() []ChangedTarball) web.Section {
 	const npmrc = "registry=https://{{host}}/npm/\n//{{host}}/npm/:_authToken=tailscale"

@@ -5,7 +5,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is PyPI's part of the status page. Nil conflicts or skipped
+// StatusSection is PyPI's part of the pages. Nil conflicts or skipped
 // report nothing. PyPI pins no tags, so it has no moved-tag mapping.
 func StatusSection(conflicts func() []Conflict, skipped func() []Skipped) web.Section {
 	return web.Section{

@@ -17,36 +17,43 @@ function icon(name) {
   return template ? template.content.cloneNode(true) : document.createDocumentFragment();
 }
 
-function stored(key) {
+// Client variants: a group of labelled blocks becomes a tab list. Choosing a
+// label chooses it in every group on the page that has it, and on later
+// pages. The choices are remembered newest first, so a choice in one guide
+// ("pnpm") outlives a choice in another ("uv").
+
+function chosenLabels() {
   try {
-    return localStorage.getItem(key);
+    const labels = JSON.parse(localStorage.getItem("variants"));
+    return Array.isArray(labels) ? labels.filter((l) => typeof l === "string") : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-function store(key, value) {
+function rememberLabel(label) {
   try {
-    localStorage.setItem(key, value);
+    const labels = [label, ...chosenLabels().filter((l) => l !== label)].slice(0, 20);
+    localStorage.setItem("variants", JSON.stringify(labels));
   } catch {
     // Storage is off: the choice lasts for this page only.
   }
 }
 
-// Client variants: a group of labelled blocks becomes a tab list. Choosing a
-// label chooses it in every group on the page, and on later pages.
-
 const groups = [];
+
+function show(group, label) {
+  for (const v of group) {
+    const on = v.label === label;
+    v.tab.setAttribute("aria-selected", String(on));
+    v.tab.tabIndex = on ? 0 : -1;
+    v.panel.hidden = !on;
+  }
+}
 
 function selectVariant(label) {
   for (const group of groups) {
-    if (!group.some((v) => v.label === label)) continue;
-    for (const v of group) {
-      const on = v.label === label;
-      v.tab.setAttribute("aria-selected", String(on));
-      v.tab.tabIndex = on ? 0 : -1;
-      v.panel.hidden = !on;
-    }
+    if (group.some((v) => v.label === label)) show(group, label);
   }
 }
 
@@ -68,6 +75,7 @@ function buildTabs(container, index) {
     tab.setAttribute("aria-controls", panel.id);
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
     // The tab names the block now.
     const heading = panel.querySelector(":scope > h3");
     if (heading) heading.hidden = true;
@@ -75,7 +83,7 @@ function buildTabs(container, index) {
     return { label, tab, panel };
   });
   const choose = (v) => {
-    store("variant", v.label);
+    rememberLabel(v.label);
     selectVariant(v.label);
   };
   group.forEach((v, i) => {
@@ -91,8 +99,9 @@ function buildTabs(container, index) {
   });
   container.prepend(list);
   groups.push(group);
-  const remembered = stored("variant");
-  selectVariant(group.some((v) => v.label === remembered) ? remembered : group[0].label);
+  // Only this group: an earlier group keeps what was chosen for it.
+  const remembered = chosenLabels().find((label) => group.some((v) => v.label === label));
+  show(group, remembered ?? group[0].label);
 }
 
 document.querySelectorAll("[data-variants]").forEach(buildTabs);
@@ -108,21 +117,26 @@ function addCopyButton(target) {
   label.textContent = "Copy";
   button.append(icon("copy"), label);
   let reset;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(target.dataset.copy || target.textContent);
-    } catch {
-      announce("Copying failed");
-      return;
-    }
-    button.replaceChildren(icon("check"), label);
-    label.textContent = "Copied";
-    announce("Copied");
+  // say shows the outcome on the button for a moment and announces it.
+  const say = (text, iconName) => {
+    button.replaceChildren(icon(iconName), label);
+    label.textContent = text;
+    announce(text);
     clearTimeout(reset);
     reset = setTimeout(() => {
       button.replaceChildren(icon("copy"), label);
       label.textContent = "Copy";
     }, 1500);
+  };
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(target.dataset.copy || target.textContent);
+    } catch {
+      // The browser refused: say so, or the clipboard's old content gets pasted.
+      say("Not copied", "copy");
+      return;
+    }
+    say("Copied", "check");
   });
   if (target.tagName === "PRE") {
     const row = document.createElement("div");
