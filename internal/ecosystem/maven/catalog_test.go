@@ -3,10 +3,12 @@ package maven
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/records"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -160,5 +162,24 @@ func TestUse(t *testing.T) {
 	want := "<dependency>\n  <groupId>com.matchory</groupId>\n  <artifactId>lib</artifactId>\n  <version>1.0</version>\n</dependency>"
 	if got[0].Text != want {
 		t.Errorf("maven block:\n%s", got[0].Text)
+	}
+}
+
+// An artifact stored under claims the source no longer has isn't asked of
+// it by the endpoint, so the catalog must not list it.
+func TestCatalogFollowsClaims(t *testing.T) {
+	ctx := context.Background()
+	e := newStEnv(t, fsDriver(t))
+	deployLib(t, e, "1.0")
+	narrowed := NewStorageSource("hosted", []string{"org.other:*"}, e.d, records.New(e.recD), 16<<20, slog.New(slog.DiscardHandler))
+	cat := NewCatalog([]Source{narrowed})
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 0 {
+		t.Errorf("listed %+v (%v) although the source no longer claims the name", pkgs, err)
+	}
+	if _, err := cat.Package(ctx, "com.matchory:lib"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("Package: %v, want not found", err)
+	}
+	if pkgs, err := NewCatalog([]Source{e.src}).Packages(ctx); err != nil || len(pkgs) != 1 {
+		t.Errorf("with the claim: %+v, %v", pkgs, err)
 	}
 }

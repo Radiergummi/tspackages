@@ -15,8 +15,9 @@ import (
 type homeEcosystem struct {
 	Name                string // as in URLs: "composer"
 	Title, Client, Noun string
-	Count               int   // packages the caller may read
-	Rows                []row // the most recently updated of them
+	Count               int    // packages the caller may read
+	Stale               string // staleLoading, staleFailed or ""
+	Rows                []row  // the most recently updated of them
 }
 
 type homeData struct {
@@ -35,7 +36,7 @@ func (w *Web) home(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 	now := time.Now()
 	for _, s := range w.mounted() {
 		pkgs := w.readable(c, s.Ecosystem)
-		e := homeEcosystem{Name: s.Ecosystem, Title: s.Title, Client: s.Client, Noun: s.Noun, Count: len(pkgs)}
+		e := homeEcosystem{Name: s.Ecosystem, Title: s.Title, Client: s.Client, Noun: s.Noun, Count: len(pkgs), Stale: w.stale(s.Ecosystem)}
 		for _, p := range pkgs[:min(len(pkgs), homePerEcosystem)] {
 			e.Rows = append(e.Rows, rowOf(s, p, now, false))
 		}

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +36,9 @@ type depRow struct {
 	Name, URL, Constraint, Kind string
 }
 
+// tagRow is a dist-tag and the version it names.
+type tagRow struct{ Tag, Version, URL string }
+
 // tabLink is one of a package page's tabs.
 type tabLink struct {
 	Label, Icon, URL string
@@ -51,6 +56,7 @@ type packageData struct {
 	Versions                    []versionRow // the versions tab's page
 	Pager                       pager
 	Rail                        []versionRow
+	Tags                        []tagRow // npm dist-tags, latest first
 	VersionCount                int
 	AllVersionsURL              string
 	Requires                    []depRow
@@ -164,6 +170,10 @@ func (w *Web) catalogFailed(rw http.ResponseWriter, r *http.Request, eco string,
 		w.fail(rw, r, http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, ErrNotReady) {
+		w.notReady(rw, r)
+		return
+	}
 	slog.Warn("web: catalog failed", "ecosystem", eco, "error", err)
 	w.failWith(rw, r, http.StatusBadGateway, "This page can't be shown right now", "The registry couldn't read this package's data. The status page may say why.")
 }
@@ -250,6 +260,14 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 		{Label: "Versions", Icon: "tag", URL: base, Count: len(p.Versions), Current: tab == "versions"},
 		{Label: "Requires", Icon: "package", URL: base + "?tab=requires", Count: len(requires), Current: tab == "requires"},
 		{Label: "Used by", Icon: "network", URL: base + "?tab=usedby", Count: len(dependents), Current: tab == "usedby"},
+	}
+	for _, tag := range slices.Sorted(maps.Keys(p.Tags)) {
+		row := tagRow{Tag: tag, Version: p.Tags[tag], URL: packageURL(s.Ecosystem, p.Name, p.Tags[tag])}
+		if tag == "latest" {
+			d.Tags = slices.Insert(d.Tags, 0, row)
+		} else {
+			d.Tags = append(d.Tags, row)
+		}
 	}
 	rows := versionRows(s.Ecosystem, p.Name, p.Versions, now)
 	d.Rail = rows[:min(len(rows), railVersions)]

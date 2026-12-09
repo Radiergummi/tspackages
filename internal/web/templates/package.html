@@ -21,6 +21,12 @@
 {{template "versions" .Data.Rail}}</ul>
 {{if gt .Data.VersionCount (len .Data.Rail)}}<a class="more" href="{{.Data.AllVersionsURL}}">All {{.Data.VersionCount}} versions</a>
 {{end}}</section>
+{{end}}{{if .Data.Tags}}<section aria-labelledby="r-tags">
+<h2 id="r-tags">Tags</h2>
+<dl>
+{{range .Data.Tags}}<dt>{{.Tag}}</dt><dd><a href="{{.URL}}">{{.Version}}</a></dd>
+{{end}}</dl>
+</section>
 {{end}}<section aria-labelledby="r-details">
 <h2 id="r-details">Details</h2>
 <dl>

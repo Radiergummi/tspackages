@@ -24,3 +24,6 @@
 {{end}}
 {{define "versions"}}{{range .}}<li><a href="{{.URL}}">{{.Version}}</a>{{range .Flags}} <span class="flag">{{.}}</span>{{end}}{{if .When}}<time class="when" datetime="{{.ISO}}">{{.When}}</time>{{end}}</li>
 {{end}}{{end}}
+{{define "stale"}}{{if eq .Stale "loading"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s is still loading. Reload in a few seconds.</span></p>
+{{else if eq .Stale "failed"}}<p class="notice">{{template "icon" "triangle-alert"}}<span>The list of {{.Title}} {{.Noun}}s couldn't be refreshed, so it may be incomplete or out of date. <a href="/status">See the status page</a></span></p>
+{{end}}{{end}}

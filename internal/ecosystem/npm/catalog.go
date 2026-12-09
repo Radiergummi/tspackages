@@ -19,6 +19,7 @@ import (
 // catalog describes the packages of the storage sources for the web
 // interface. A name is described by the first source that has it.
 type catalog struct {
+	all     []Source // every source, in order: claims decide who is asked for a name
 	sources []*StorageSource
 
 	mu     sync.Mutex
@@ -36,12 +37,19 @@ type storedSummary struct {
 type fileState struct {
 	size    int64
 	modTime time.Time
+	etag    string
+}
+
+// asked reports whether the endpoint would ask src for the name.
+func (c *catalog) asked(src *StorageSource, norm string) bool {
+	cands, _ := resolve.Candidates(c.all, norm, Match)
+	return slices.Contains(cands, Source(src))
 }
 
 // NewCatalog returns the catalog of the storage sources among sources, in
 // their order. Registry sources are not listed.
 func NewCatalog(sources []Source) web.Catalog {
-	c := &catalog{stored: map[*StorageSource]map[string]storedSummary{}}
+	c := &catalog{all: sources, stored: map[*StorageSource]map[string]storedSummary{}}
 	for _, s := range sources {
 		if s, ok := s.(*StorageSource); ok {
 			c.sources = append(c.sources, s)
@@ -130,6 +138,9 @@ func (c *catalog) find(ctx context.Context, name string) (found, error) {
 		return found{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
 	}
 	for _, s := range c.sources {
+		if !c.asked(s, n.Norm) {
+			continue
+		}
 		f, err := load(ctx, s, n)
 		if errors.Is(err, resolve.ErrNotFound) {
 			continue
@@ -203,7 +214,7 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 			return nil, fmt.Errorf("npm source %q: %w", s.name, err)
 		}
 		for _, sum := range summaries {
-			if !seen[sum.Name] {
+			if !seen[sum.Name] && c.asked(s, sum.Name) {
 				seen[sum.Name] = true
 				out = append(out, sum)
 			}
@@ -214,7 +225,9 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 
 // storedSummaries lists a source's packages by their index documents. A
 // package's summary is rebuilt only when its index or its dist-tags changed
-// since the last call, so an unchanged store costs one listing.
+// since the last call, so an unchanged store costs one listing. What was
+// read is kept when the call fails part-way, so the next one goes on from
+// there.
 func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.Summary, error) {
 	type docs struct{ index, tags fileState }
 	listed := map[string]*docs{}
@@ -237,7 +250,7 @@ func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.
 			listed[name] = d
 			order = append(order, name)
 		}
-		state := fileState{size: info.Size, modTime: info.ModTime}
+		state := fileState{size: info.Size, modTime: info.ModTime, etag: info.ETag}
 		if file == "index.json" {
 			d.index = state
 		} else {
@@ -268,6 +281,15 @@ func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.
 			continue
 		}
 		if err != nil {
+			// Entries not reached this time stay, so they aren't read again.
+			for name, p := range prev {
+				if _, ok := next[name]; !ok {
+					next[name] = p
+				}
+			}
+			c.mu.Lock()
+			c.stored[s] = next
+			c.mu.Unlock()
 			return nil, err
 		}
 		sum := f.summary(ctx)

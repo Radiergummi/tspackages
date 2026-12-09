@@ -19,7 +19,7 @@ import (
 // interface. A name is described by the first source that has it; versions
 // are never merged across sources.
 type catalog struct {
-	sources []Source
+	sources []Source // every source, in order: claims decide who is asked for a name
 
 	mu     sync.Mutex
 	stored map[*StorageSource]map[string]storedSummary
@@ -30,20 +30,32 @@ type catalog struct {
 type storedSummary struct {
 	size    int64
 	modTime time.Time
+	etag    string
 	summary web.Summary
 }
 
+// maxDatedVersions bounds the versions of a stored package whose upload
+// time the package page looks up: each costs a read of the state store.
+const maxDatedVersions = 200
+
 // NewCatalog returns the catalog of the git and storage sources among
-// sources, in their order. Registry sources are not listed.
+// sources. It takes every source, in order: a name is listed for a source
+// only if the endpoint would ask that source for it. Registry sources are
+// not listed.
 func NewCatalog(sources []Source) web.Catalog {
-	c := &catalog{stored: map[*StorageSource]map[string]storedSummary{}}
-	for _, s := range sources {
-		switch s.(type) {
-		case *GitSource, *StorageSource:
-			c.sources = append(c.sources, s)
-		}
-	}
-	return c
+	return &catalog{sources: sources, stored: map[*StorageSource]map[string]storedSummary{}}
+}
+
+// asked reports whether the endpoint would ask src for name: src claims it,
+// or src is the unclaimed source and no source claims it.
+func (c *catalog) asked(src Source, name string) bool {
+	cands, _ := resolve.Candidates(c.sources, name, Match)
+	return slices.Contains(cands, src)
+}
+
+// notReady is the error for a git source whose first pass hasn't finished.
+func notReady(g *GitSource) error {
+	return fmt.Errorf("%w: composer source %q has not finished its first pass", web.ErrNotReady, g.name)
 }
 
 // Use returns how a project requires version of a package: as a command and
@@ -116,7 +128,13 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 		switch src := src.(type) {
 		case *GitSource:
 			idx := src.idx.Load()
+			if !idx.done {
+				return nil, notReady(src)
+			}
 			for _, name := range slices.Sorted(maps.Keys(idx.pkgs)) {
+				if !c.asked(src, name) {
+					continue
+				}
 				vs := idx.pkgs[name]
 				s := summarize(name, vs, src.name, "git")
 				s.Remote = idx.remotes[name]
@@ -124,7 +142,9 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 				add(s)
 			}
 			for _, conflict := range idx.conflicts {
-				add(web.Summary{Name: conflict.Package, Source: src.name, SourceType: "git", Withheld: "declared by several remotes"})
+				if c.asked(src, conflict.Package) {
+					add(web.Summary{Name: conflict.Package, Source: src.name, SourceType: "git", Withheld: "declared by several remotes"})
+				}
 			}
 		case *StorageSource:
 			stored, err := c.storedSummaries(ctx, src)
@@ -132,11 +152,32 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 				return nil, fmt.Errorf("composer source %q: %w", src.name, err)
 			}
 			for _, s := range stored {
-				add(s)
+				if c.asked(src, s.Name) {
+					add(s)
+				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// indexed reads a stored package's versions from its index, highest first.
+// It never rebuilds an index: that is the endpoint's business, and a page
+// view is no reason to write to the store. A package without a readable
+// index is not found.
+func indexed(ctx context.Context, s *StorageSource, name string) ([]Version, error) {
+	vs, _, err := s.loadIndex(ctx, name)
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, errCorruptIndex) {
+		return nil, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !slices.IsSortedFunc(vs, highestFirst) {
+		vs = slices.Clone(vs)
+		slices.SortStableFunc(vs, highestFirst)
+	}
+	return vs, nil
 }
 
 // newest is the latest of the versions' times.
@@ -152,36 +193,53 @@ func newest(vs []Version, at func(Version) time.Time) time.Time {
 
 // storedSummaries lists a storage source's packages by their index files. A
 // package's summary is rebuilt only when its index changed since the last
-// call, so an unchanged store costs one listing.
+// call, so an unchanged store costs one listing. What was read is kept when
+// the call fails part-way, so the next one goes on from there.
 func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.Summary, error) {
 	c.mu.Lock()
 	prev := c.stored[s]
 	c.mu.Unlock()
 	next := map[string]storedSummary{}
+	keep := func() {
+		// Entries not reached this time stay, so they aren't read again.
+		for name, p := range prev {
+			if _, ok := next[name]; !ok {
+				next[name] = p
+			}
+		}
+		c.mu.Lock()
+		c.stored[s] = next
+		c.mu.Unlock()
+	}
 	var out []web.Summary
 	for info, err := range s.d.List(ctx, "composer/") {
 		if err != nil {
+			keep()
 			return nil, err
 		}
 		name, ok := strings.CutSuffix(strings.TrimPrefix(info.Key, "composer/"), "/index.json")
 		if !ok || strings.Count(name, "/") != 1 {
 			continue
 		}
-		if p, ok := prev[name]; ok && p.size == info.Size && p.modTime.Equal(info.ModTime) {
+		if p, ok := prev[name]; ok && p.size == info.Size && p.modTime.Equal(info.ModTime) && p.etag == info.ETag {
 			next[name] = p
 			out = append(out, p.summary)
 			continue
 		}
-		vs, err := s.versions(ctx, name)
+		vs, err := indexed(ctx, s, name)
+		if errors.Is(err, resolve.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			if errors.Is(err, resolve.ErrNotFound) || errors.Is(err, storage.ErrNotFound) {
-				continue
-			}
+			keep()
 			return nil, err
 		}
 		sum := summarize(name, vs, s.name, "storage")
-		sum.Updated = newest(vs, func(v Version) time.Time { return s.published(ctx, name, v).Created })
-		next[name] = storedSummary{size: info.Size, modTime: info.ModTime, summary: sum}
+		// The newest upload is the highest version's in almost every
+		// package; reading every version's record would cost a state read
+		// each.
+		sum.Updated = s.published(ctx, name, vs[0]).Created
+		next[name] = storedSummary{size: info.Size, modTime: info.ModTime, etag: info.ETag, summary: sum}
 		out = append(out, sum)
 	}
 	c.mu.Lock()
@@ -200,13 +258,15 @@ type found struct {
 	withheld string
 }
 
-// find returns the package in the first source that has it.
+// find returns the package in the first source that has it, among the
+// sources the endpoint would ask for the name.
 func (c *catalog) find(ctx context.Context, name string) (found, error) {
 	pkg, err := Normalize(name)
 	if err != nil {
 		return found{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
 	}
-	for _, src := range c.sources {
+	cands, _ := resolve.Candidates(c.sources, pkg, Match)
+	for _, src := range cands {
 		switch src := src.(type) {
 		case *GitSource:
 			idx := src.idx.Load()
@@ -216,12 +276,15 @@ func (c *catalog) find(ctx context.Context, name string) (found, error) {
 			if slices.ContainsFunc(idx.conflicts, func(c Conflict) bool { return c.Package == pkg }) {
 				return found{name: pkg, git: src, idx: idx, withheld: "declared by several remotes"}, nil
 			}
+			if !idx.done {
+				return found{}, notReady(src)
+			}
 		case *StorageSource:
-			vs, err := src.versions(ctx, pkg)
+			vs, err := indexed(ctx, src, pkg)
 			switch {
 			case err == nil:
 				return found{name: pkg, versions: vs, storage: src}, nil
-			case !errors.Is(err, resolve.ErrNotFound) && !errors.Is(err, storage.ErrNotFound):
+			case !errors.Is(err, resolve.ErrNotFound):
 				return found{}, err
 			}
 		}
@@ -248,8 +311,12 @@ func (c *catalog) Package(ctx context.Context, name string) (web.Package, error)
 		}
 	} else {
 		p.Summary = summarize(f.name, f.versions, f.storage.name, "storage")
-		for _, v := range f.versions {
-			p.Versions = append(p.Versions, web.VersionRef{Version: v.Version, Time: f.storage.published(ctx, f.name, v).Created, Pre: !stable(v)})
+		for i, v := range f.versions {
+			ref := web.VersionRef{Version: v.Version, Pre: !stable(v)}
+			if i < maxDatedVersions {
+				ref.Time = f.storage.published(ctx, f.name, v).Created
+			}
+			p.Versions = append(p.Versions, ref)
 		}
 	}
 	for _, v := range p.Versions {

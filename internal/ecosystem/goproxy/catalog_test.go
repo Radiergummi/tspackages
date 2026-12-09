@@ -208,3 +208,25 @@ func TestUse(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// A module with nothing stored can't be described before its remote has
+// synced; the endpoint answers 503 for it then, and so must the catalog.
+func TestCatalogNotReadyBeforeFirstPass(t *testing.T) {
+	e := newGitEnv(t)
+	e.commit(map[string]string{"go.mod": gomodOf(modP), "a.go": "package m\n"})
+	e.tag("v1.0.0")
+	g := e.source(rootMod())
+	cat := NewCatalog([]*GitSource{g})
+	// Stored versions are loaded when the source is built, so only a module
+	// with nothing stored is unknown until its remote has synced.
+	if pkgs, err := cat.Packages(t.Context()); err != nil || len(pkgs) != 0 {
+		t.Errorf("Packages before the first pass: %+v, %v; the module can't be described yet", pkgs, err)
+	}
+	if _, err := cat.Package(t.Context(), modP); !errors.Is(err, web.ErrNotReady) {
+		t.Errorf("Package before the first pass: %v", err)
+	}
+	pass(t, g)
+	if pkgs, err := cat.Packages(t.Context()); err != nil || len(pkgs) != 1 {
+		t.Errorf("after the first pass: %+v, %v", pkgs, err)
+	}
+}

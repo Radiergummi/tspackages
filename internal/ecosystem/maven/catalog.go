@@ -21,6 +21,7 @@ import (
 // interface. A name is "groupId:artifactId" in its exact case, described by
 // the first source that has it.
 type catalog struct {
+	all     []Source // every source, in order: claims decide who is asked for a name
 	sources []*StorageSource
 
 	mu     sync.Mutex
@@ -32,13 +33,20 @@ type catalog struct {
 type storedSummary struct {
 	size    int64
 	modTime time.Time
+	etag    string
 	summary web.Summary
+}
+
+// asked reports whether the endpoint would ask src for the artifact.
+func (c *catalog) asked(src *StorageSource, coords Coords) bool {
+	cands, _ := resolve.Candidates(c.all, coords.Key(), matchKey)
+	return slices.Contains(cands, Source(src))
 }
 
 // NewCatalog returns the catalog of the storage sources among sources, in
 // their order. Registry sources are not listed.
 func NewCatalog(sources []Source) web.Catalog {
-	c := &catalog{stored: map[*StorageSource]map[string]storedSummary{}}
+	c := &catalog{all: sources, stored: map[*StorageSource]map[string]storedSummary{}}
 	for _, s := range sources {
 		if s, ok := s.(*StorageSource); ok {
 			c.sources = append(c.sources, s)
@@ -150,6 +158,9 @@ func (c *catalog) find(ctx context.Context, name string) (found, error) {
 		return found{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
 	}
 	for _, s := range c.sources {
+		if !c.asked(s, coords) {
+			continue
+		}
 		f, err := load(ctx, s, coords)
 		if errors.Is(err, resolve.ErrNotFound) {
 			continue
@@ -263,7 +274,8 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 			return nil, fmt.Errorf("maven source %q: %w", s.name, err)
 		}
 		for _, sum := range summaries {
-			if !seen[sum.Name] {
+			coords, ok := coordsOf(sum.Name)
+			if ok && !seen[sum.Name] && c.asked(s, coords) {
 				seen[sum.Name] = true
 				out = append(out, sum)
 			}
@@ -295,7 +307,7 @@ func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.
 			continue
 		}
 		name := group + ":" + artifact
-		if p, ok := prev[name]; ok && p.size == info.Size && p.modTime.Equal(info.ModTime) {
+		if p, ok := prev[name]; ok && p.size == info.Size && p.modTime.Equal(info.ModTime) && p.etag == info.ETag {
 			next[name] = p
 			out = append(out, p.summary)
 			continue
@@ -305,10 +317,19 @@ func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.
 			continue
 		}
 		if err != nil {
+			// Entries not reached this time stay, so they aren't read again.
+			for name, p := range prev {
+				if _, ok := next[name]; !ok {
+					next[name] = p
+				}
+			}
+			c.mu.Lock()
+			c.stored[s] = next
+			c.mu.Unlock()
 			return nil, err
 		}
 		sum := f.summary(ctx)
-		next[name] = storedSummary{size: info.Size, modTime: info.ModTime, summary: sum}
+		next[name] = storedSummary{size: info.Size, modTime: info.ModTime, etag: info.ETag, summary: sum}
 		out = append(out, sum)
 	}
 	c.mu.Lock()

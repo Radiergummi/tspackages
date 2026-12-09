@@ -3,11 +3,16 @@ package pypi
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/gitmirror"
 	"github.com/radiergummi/tspackages/internal/resolve"
+	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/testutil"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -267,5 +272,129 @@ func TestUse(t *testing.T) {
 	got := Use("acme-core", "1.2")
 	if len(got) != 2 || got[0].Label != "pip" || got[0].Text != "pip install acme-core==1.2" || got[1].Label != "uv" || got[1].Text != "uv add acme-core==1.2" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// The catalog lists what a client would get: a name another source claims
+// is never asked of the unclaimed source.
+func TestCatalogFollowsClaims(t *testing.T) {
+	ctx := context.Background()
+	e := newGitEnv(t)
+	r := newRepo(t)
+	r.write(map[string]string{"pyproject.toml": pyproject("acme-core", "1.0.0"), "acme_core/__init__.py": ""})
+	r.tag("v1.0.0")
+	m, err := gitmirror.New(gitmirror.Options{Remote: r.dir, BaseDir: t.TempDir(), AllowFileRemotesForTesting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := NewGitSource("unclaimed", nil, []*gitmirror.Mirror{m}, nil, e.state, e.rec, 0, nil, MaxGitSdistBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index(t, g)
+	st := newStoreEnv(t) // claims acme-*
+	cat := NewCatalog([]Source{g, st.src})
+	pkgs, err := cat.Packages(ctx)
+	if err != nil || len(pkgs) != 0 {
+		t.Errorf("listed %+v (%v), but clients are served acme-* by the claiming source only", pkgs, err)
+	}
+	if _, err := cat.Package(ctx, "acme-core"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("Package: %v, want not found", err)
+	}
+	if alone, err := NewCatalog([]Source{g}).Packages(ctx); err != nil || len(alone) != 1 {
+		t.Errorf("alone: %+v, %v", alone, err)
+	}
+}
+
+func TestCatalogNotReadyBeforeFirstPass(t *testing.T) {
+	ctx := context.Background()
+	e := newGitEnv(t)
+	r := newRepo(t)
+	r.write(map[string]string{"pyproject.toml": pyproject("acme-core", "1.0.0"), "acme_core/__init__.py": ""})
+	r.tag("v1.0.0")
+	g := e.source(t, nil, r.dir)
+	cat := NewCatalog([]Source{g})
+	if _, err := cat.Packages(ctx); !errors.Is(err, web.ErrNotReady) {
+		t.Errorf("Packages before the first pass: %v", err)
+	}
+	if _, err := cat.Package(ctx, "acme-core"); !errors.Is(err, web.ErrNotReady) {
+		t.Errorf("Package before the first pass: %v", err)
+	}
+	index(t, g)
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 1 {
+		t.Errorf("after the first pass: %+v, %v", pkgs, err)
+	}
+}
+
+// gets counts the reads of each key.
+type gets struct {
+	storage.Driver
+	mu   sync.Mutex
+	keys map[string]int
+}
+
+func (g *gets) Get(ctx context.Context, key string) (io.ReadCloser, storage.Info, error) {
+	g.mu.Lock()
+	g.keys[key]++
+	g.mu.Unlock()
+	return g.Driver.Get(ctx, key)
+}
+
+func (g *gets) reset() map[string]int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	old := g.keys
+	g.keys = map[string]int{}
+	return old
+}
+
+func TestCatalogStorageRereadsOnlyChanged(t *testing.T) {
+	ctx := context.Background()
+	fs, err := storage.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &gets{Driver: fs, keys: map[string]int{}}
+	e := newStoreEnv(t)
+	e.src = NewStorageSource("hosted", []string{"acme-*"}, d, e.rec, testLimits, nil)
+	for _, name := range []string{"acme_a", "acme_b"} {
+		whl := wheelOf(t, name, "1.0.0", metadataFor(name, "1.0.0"))
+		if _, err := e.upload(t, strings.ReplaceAll(name, "_", "-"), "1.0.0", name+"-1.0.0-py3-none-any.whl", whl, sum256(whl)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cat := NewCatalog([]Source{e.src})
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 2 {
+		t.Fatalf("%d packages, %v", len(pkgs), err)
+	}
+	d.reset()
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 2 {
+		t.Fatalf("%d packages, %v", len(pkgs), err)
+	}
+	if read := d.reset(); len(read) != 0 {
+		t.Errorf("an unchanged catalog was read again: %v", read)
+	}
+	time.Sleep(10 * time.Millisecond) // the file system's modification time has to move
+	whl := wheelOf(t, "acme_b", "1.1.0", metadataFor("acme_b", "1.1.0"))
+	if _, err := e.upload(t, "acme-b", "1.1.0", "acme_b-1.1.0-py3-none-any.whl", whl, sum256(whl)); err != nil {
+		t.Fatal(err)
+	}
+	d.reset()
+	if s := summaryOf(t, cat, "acme-b"); s.Latest != "1.1.0" {
+		t.Errorf("b latest %q after the second upload", s.Latest)
+	}
+	for key := range d.reset() {
+		if strings.HasPrefix(key, projectPrefix("acme-a")) {
+			t.Errorf("the unchanged project was read again: %s", key)
+		}
+	}
+}
+
+// The cache of parsed metadata must not be charged for a long description
+// it doesn't keep.
+func TestMetadataCacheIsChargedForWhatItKeeps(t *testing.T) {
+	long := metadataFor("acme_core", "1.0.0", "Summary: short\n") + "\n" + strings.Repeat("A very long description.\n", 40000)
+	if info := parsePkgInfo([]byte(long)); info.size > 4096 || info.Summary != "short" {
+		t.Errorf("parsed metadata of %d bytes is charged %d", len(long), info.size)
 	}
 }

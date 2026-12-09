@@ -186,14 +186,20 @@ function liveSearch(form, results) {
     const params = new URLSearchParams({ q: input.value });
     if (eco?.value) params.set("eco", eco.value);
     request = new AbortController();
-    let response;
+    let text;
     try {
-      response = await fetch(`/search?${params}&fragment=1`, { signal: request.signal });
+      const response = await fetch(`/search?${params}&fragment=1`, { signal: request.signal });
+      if (!response.ok) {
+        // The results on the page belong to an earlier search: say so. The
+        // form still submits and shows the server's own answer.
+        announce("Search failed. Press Enter to try again.");
+        return;
+      }
+      text = await response.text();
     } catch {
       return; // superseded by a newer search, or offline: the form still submits
     }
-    if (!response.ok) return;
-    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const page = new DOMParser().parseFromString(text, "text/html");
     results.replaceChildren(...page.body.childNodes);
     localDates(results);
     history.replaceState(null, "", `/search?${params}`);

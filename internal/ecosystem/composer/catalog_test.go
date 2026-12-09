@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/gitmirror"
+	"github.com/radiergummi/tspackages/internal/pins"
+	"github.com/radiergummi/tspackages/internal/records"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/testutil"
@@ -431,5 +436,185 @@ func TestUse(t *testing.T) {
 		if len(got) != 2 || got[0].Label != "Command" || got[0].Text != c.command || got[1].File != "composer.json" || got[1].Text != c.manifest {
 			t.Errorf("%s: %+v", c.version, got)
 		}
+	}
+}
+
+// unclaimedGit is a git source without claims over the given remotes.
+func unclaimedGit(t *testing.T, d storage.Driver, remotes ...string) *GitSource {
+	t.Helper()
+	var ms []*gitmirror.Mirror
+	for _, r := range remotes {
+		m, err := gitmirror.New(gitmirror.Options{Remote: r, BaseDir: t.TempDir(), AllowFileRemotesForTesting: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms = append(ms, m)
+	}
+	g, err := NewGitSource("unclaimed", nil, nil, ms, pins.New(d), records.New(d), d, time.Minute, slog.New(slog.DiscardHandler), 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// The catalog lists what a client would get. A name another source claims
+// is never asked of the unclaimed source, so the unclaimed source's package
+// of that name isn't served and must not be listed.
+func TestCatalogFollowsClaims(t *testing.T) {
+	ctx := context.Background()
+	dir, _, _ := libRepo(t) // declares matchory/lib
+	d := fsState(t)
+	g := unclaimedGit(t, d, dir)
+	if err := g.Index(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hosted := NewStorageSource("hosted", []string{"matchory/*"}, d, records.New(d), newSourceOn(d).limits, nil)
+	cat := NewCatalog([]Source{g, hosted})
+	pkgs, err := cat.Packages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 0 {
+		t.Errorf("listed %+v, but clients are served matchory/* by the claiming source only", pkgs)
+	}
+	if _, err := cat.Package(ctx, "matchory/lib"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("Package: %v, want not found", err)
+	}
+	// Once the claiming source has the name, it describes it.
+	if _, err := hosted.Upload(ctx, caller, "matchory/lib", "3.0.0", pkgZip(t, `{"name":"matchory/lib"}`)); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err = cat.Packages(ctx)
+	if err != nil || len(pkgs) != 1 || pkgs[0].Source != "hosted" || pkgs[0].Latest != "3.0.0" {
+		t.Errorf("after the upload: %+v, %v", pkgs, err)
+	}
+	// Without the claiming source, the unclaimed one serves the name.
+	if alone, err := NewCatalog([]Source{g}).Packages(ctx); err != nil || len(alone) != 1 || alone[0].Source != "unclaimed" {
+		t.Errorf("alone: %+v, %v", alone, err)
+	}
+}
+
+// Until a git source has finished its first pass it can't say what it
+// serves; the endpoint answers 503 then, and so must the catalog.
+func TestCatalogNotReadyBeforeFirstPass(t *testing.T) {
+	ctx := context.Background()
+	dir, _, _ := libRepo(t)
+	g, _ := newGit(t, fsState(t), nil, dir)
+	cat := NewCatalog([]Source{g})
+	if _, err := cat.Packages(ctx); !errors.Is(err, web.ErrNotReady) {
+		t.Errorf("Packages before the first pass: %v", err)
+	}
+	if _, err := cat.Package(ctx, "matchory/lib"); !errors.Is(err, web.ErrNotReady) {
+		t.Errorf("Package before the first pass: %v", err)
+	}
+	if err := g.Index(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 1 {
+		t.Errorf("after the first pass: %+v, %v", pkgs, err)
+	}
+}
+
+// writes counts every write to the store.
+type writes struct {
+	storage.Driver
+	n atomic.Int64
+}
+
+func (w *writes) Put(ctx context.Context, key string, r io.Reader) (storage.Info, error) {
+	w.n.Add(1)
+	return w.Driver.Put(ctx, key, r)
+}
+
+func (w *writes) PutIfAbsent(ctx context.Context, key string, r io.Reader) (storage.Info, error) {
+	w.n.Add(1)
+	return w.Driver.PutIfAbsent(ctx, key, r)
+}
+
+func (w *writes) PutIfMatch(ctx context.Context, key string, r io.Reader, etag string) (storage.Info, error) {
+	w.n.Add(1)
+	return w.Driver.PutIfMatch(ctx, key, r, etag)
+}
+
+// A page view is no reason to rebuild an index: a package whose index is
+// broken is left out, nothing is written, and the others are still listed.
+func TestCatalogStorageNeverRepairs(t *testing.T) {
+	ctx := context.Background()
+	fs, err := storage.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &writes{Driver: fs}
+	s := newSourceOn(d)
+	for _, name := range []string{"matchory-internal/good", "matchory-internal/broken"} {
+		if _, err := s.Upload(ctx, caller, name, "1.0.0", pkgZip(t, `{"name":"`+name+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := fs.Put(ctx, indexKey("matchory-internal/broken"), strings.NewReader("not json")); err != nil {
+		t.Fatal(err)
+	}
+	before := d.n.Load()
+	cat := NewCatalog([]Source{s})
+	pkgs, err := cat.Packages(ctx)
+	if err != nil {
+		t.Fatalf("one broken index fails the whole list: %v", err)
+	}
+	if len(pkgs) != 1 || pkgs[0].Name != "matchory-internal/good" {
+		t.Errorf("packages = %+v", pkgs)
+	}
+	if _, err := cat.Package(ctx, "matchory-internal/broken"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a package with a broken index: %v", err)
+	}
+	if got := d.n.Load(); got != before {
+		t.Errorf("the catalog wrote to the store %d times", got-before)
+	}
+}
+
+// failing fails every read once armed.
+type failing struct {
+	storage.Driver
+	armed atomic.Bool
+	gets  atomic.Int64
+}
+
+func (f *failing) Get(ctx context.Context, key string) (io.ReadCloser, storage.Info, error) {
+	if f.armed.Load() && strings.Contains(key, "/zzz/") {
+		return nil, storage.Info{}, errors.New("store timed out")
+	}
+	f.gets.Add(1)
+	return f.Driver.Get(ctx, key)
+}
+
+// A refresh that fails part-way keeps what it read, so the next one
+// finishes instead of starting over.
+func TestCatalogStorageKeepsProgress(t *testing.T) {
+	ctx := context.Background()
+	fs, err := storage.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &failing{Driver: fs}
+	s := newSourceOn(d)
+	for _, name := range []string{"matchory-internal/aaa", "matchory-internal/zzz"} {
+		if _, err := s.Upload(ctx, caller, name, "1.0.0", pkgZip(t, `{"name":"`+name+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cat := NewCatalog([]Source{s})
+	d.armed.Store(true)
+	if _, err := cat.Packages(ctx); err == nil {
+		t.Fatal("a failing store gave no error")
+	}
+	d.armed.Store(false)
+	d.gets.Store(0)
+	pkgs, err := cat.Packages(ctx)
+	if err != nil || len(pkgs) != 2 {
+		t.Fatalf("second refresh: %+v, %v", pkgs, err)
+	}
+	// Only the package that failed is read now: its index and its newest
+	// version's record.
+	if got := d.gets.Load(); got > 2 {
+		t.Errorf("the second refresh read %d objects; the package read before was read again", got)
 	}
 }

@@ -14,12 +14,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/radiergummi/tspackages/internal/archive"
 	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/resolve"
+	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
@@ -29,24 +31,46 @@ const maxCoreMetadata = 4 << 20
 // catalog describes the projects of the git and storage sources for the web
 // interface. A name is described by the first source that has it.
 type catalog struct {
-	sources []Source
+	sources []Source // every source, in order: claims decide who is asked for a name
 	// info holds parsed core metadata by the sha256 of the file it
 	// describes. A published file never changes, so entries never go stale.
 	info       *lru.Cache[pkgInfo]
 	sdistReads atomic.Int64 // sdists opened for their PKG-INFO
+
+	mu     sync.Mutex
+	stored map[*StorageSource]map[string]storedSummary
+}
+
+// storedSummary is a stored project's summary and the state of its index
+// when the summary was built.
+type storedSummary struct {
+	size    int64
+	modTime time.Time
+	etag    string
+	summary web.Summary
 }
 
 // NewCatalog returns the catalog of the git and storage sources among
-// sources, in their order. Registry sources are not listed.
+// sources. It takes every source, in order: a name is listed for a source
+// only if the endpoint would ask that source for it. Registry sources are
+// not listed.
 func NewCatalog(sources []Source) web.Catalog {
-	c := &catalog{info: lru.New(8<<20, func(i pkgInfo) int64 { return i.size })}
-	for _, s := range sources {
-		switch s.(type) {
-		case *GitSource, *StorageSource:
-			c.sources = append(c.sources, s)
-		}
+	return &catalog{
+		sources: sources,
+		info:    lru.New(8<<20, func(i pkgInfo) int64 { return i.size }),
+		stored:  map[*StorageSource]map[string]storedSummary{},
 	}
-	return c
+}
+
+// asked reports whether the endpoint would ask src for name.
+func (c *catalog) asked(src Source, name string) bool {
+	cands, _ := resolve.Candidates(c.sources, name, Match)
+	return slices.Contains(cands, src)
+}
+
+// notReady is the error for a git source whose first pass hasn't finished.
+func notReady(g *GitSource) error {
+	return fmt.Errorf("%w: pypi source %q has not finished its first pass", web.ErrNotReady, g.name)
 }
 
 // Use returns how a project adds version of a package, with pip and with uv.
@@ -107,7 +131,7 @@ type pkgInfo struct {
 	Summary, License, RequiresPython, Homepage, Repository string
 	Keywords                                               []string
 	Requires                                               []web.Dependency
-	size                                                   int64 // of the metadata read, for the cache
+	size                                                   int64 // of what is kept, for the cache
 }
 
 var (
@@ -119,9 +143,9 @@ var (
 func parsePkgInfo(b []byte) pkgInfo {
 	h, err := textproto.NewReader(bufio.NewReader(bytes.NewReader(b))).ReadMIMEHeader()
 	if err != nil && !errors.Is(err, io.EOF) {
-		return pkgInfo{size: int64(len(b))}
+		return pkgInfo{size: 128}
 	}
-	info := pkgInfo{Summary: h.Get("Summary"), RequiresPython: h.Get("Requires-Python"), Homepage: h.Get("Home-page"), size: int64(len(b))}
+	info := pkgInfo{Summary: h.Get("Summary"), RequiresPython: h.Get("Requires-Python"), Homepage: h.Get("Home-page")}
 	// License-Expression is the current field; License often holds a whole
 	// licence text, which is no name.
 	if info.License = h.Get("License-Expression"); info.License == "" {
@@ -167,6 +191,15 @@ func parsePkgInfo(b []byte) pkgInfo {
 		info.Requires = append(info.Requires, dep)
 	}
 	slices.SortFunc(info.Requires, func(a, b web.Dependency) int { return strings.Compare(a.Name, b.Name) })
+	// The cache is charged for what it keeps: the description, often most
+	// of the metadata, is not kept.
+	info.size = int64(128 + len(info.Summary) + len(info.License) + len(info.RequiresPython) + len(info.Homepage) + len(info.Repository))
+	for _, k := range info.Keywords {
+		info.size += int64(16 + len(k))
+	}
+	for _, d := range info.Requires {
+		info.size += int64(48 + len(d.Name) + len(d.Constraint))
+	}
 	return info
 }
 
@@ -197,31 +230,47 @@ func (p catProject) source() (name, kind string) {
 	return p.storage.name, "storage"
 }
 
-// find returns the project in the first source that has it.
+// load returns the project as one source has it. A storage project is read
+// from its index only: the index is never rebuilt for a page.
+func (c *catalog) load(ctx context.Context, src Source, n string) (catProject, error) {
+	switch src := src.(type) {
+	case *GitSource:
+		idx := src.idx.Load()
+		if idx.withheld[n] {
+			return catProject{name: n, git: src, withheld: "declared by several repositories"}, nil
+		}
+		if rs := idx.releases[n]; len(rs) > 0 {
+			return gitProject(src, n, rs), nil
+		}
+		if !idx.complete {
+			return catProject{}, notReady(src)
+		}
+	case *StorageSource:
+		files, _, err := src.loadIndex(ctx, n)
+		switch {
+		case err == nil && len(files) > 0:
+			return storedProject(src, n, files), nil
+		case err != nil && !errors.Is(err, storage.ErrNotFound) && !errors.Is(err, errCorruptIndex):
+			return catProject{}, err
+		}
+	}
+	return catProject{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, n)
+}
+
+// find returns the project in the first source that has it, among the
+// sources the endpoint would ask for the name.
 func (c *catalog) find(ctx context.Context, name string) (catProject, error) {
 	n, err := Normalize(name)
 	if err != nil {
 		return catProject{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
 	}
-	for _, src := range c.sources {
-		switch src := src.(type) {
-		case *GitSource:
-			idx := src.idx.Load()
-			if idx.withheld[n] {
-				return catProject{name: n, git: src, withheld: "declared by several repositories"}, nil
-			}
-			if rs := idx.releases[n]; len(rs) > 0 {
-				return gitProject(src, n, rs), nil
-			}
-		case *StorageSource:
-			files, err := src.files(ctx, n)
-			switch {
-			case err == nil:
-				return storedProject(src, n, files), nil
-			case !errors.Is(err, resolve.ErrNotFound):
-				return catProject{}, err
-			}
+	cands, _ := resolve.Candidates(c.sources, n, Match)
+	for _, src := range cands {
+		p, err := c.load(ctx, src, n)
+		if errors.Is(err, resolve.ErrNotFound) {
+			continue
 		}
+		return p, err
 	}
 	return catProject{}, fmt.Errorf("%w: %s", resolve.ErrNotFound, name)
 }
@@ -385,36 +434,95 @@ func (p catProject) of(v Version) []catFile {
 func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 	var out []web.Summary
 	seen := map[string]bool{}
+	add := func(src Source, sum web.Summary) {
+		if !seen[sum.Name] && c.asked(src, sum.Name) {
+			seen[sum.Name] = true
+			out = append(out, sum)
+		}
+	}
 	for _, src := range c.sources {
-		var names []string
 		switch src := src.(type) {
 		case *GitSource:
 			idx := src.idx.Load()
-			names = slices.AppendSeq(slices.Collect(maps.Keys(idx.releases)), maps.Keys(idx.withheld))
+			if !idx.complete {
+				return nil, notReady(src)
+			}
+			names := slices.AppendSeq(slices.Collect(maps.Keys(idx.releases)), maps.Keys(idx.withheld))
+			slices.Sort(names)
+			for _, name := range slices.Compact(names) {
+				if seen[name] || !c.asked(src, name) {
+					continue
+				}
+				if p, err := c.load(ctx, src, name); err == nil {
+					add(src, c.summary(ctx, p))
+				}
+			}
 		case *StorageSource:
-			var err error
-			if names, err = src.Names(ctx); err != nil {
-				return nil, fmt.Errorf("pypi source %q: %w", src.Name(), err)
-			}
-		}
-		slices.Sort(names)
-		for _, name := range slices.Compact(names) {
-			if seen[name] {
-				continue
-			}
-			// Asked of this source only: an earlier one that lacks the name
-			// doesn't describe it.
-			p, err := (&catalog{sources: []Source{src}}).find(ctx, name)
-			if errors.Is(err, resolve.ErrNotFound) {
-				continue
-			}
+			summaries, err := c.storedSummaries(ctx, src)
 			if err != nil {
 				return nil, fmt.Errorf("pypi source %q: %w", src.Name(), err)
 			}
-			seen[name] = true
-			out = append(out, c.summary(ctx, p))
+			for _, sum := range summaries {
+				add(src, sum)
+			}
 		}
 	}
+	return out, nil
+}
+
+// storedSummaries lists a storage source's projects by their index files. A
+// project's summary is rebuilt only when its index changed since the last
+// call, so an unchanged store costs one listing. What was read is kept when
+// the call fails part-way, so the next one goes on from there.
+func (c *catalog) storedSummaries(ctx context.Context, s *StorageSource) ([]web.Summary, error) {
+	c.mu.Lock()
+	prev := c.stored[s]
+	c.mu.Unlock()
+	next := map[string]storedSummary{}
+	keep := func() {
+		for name, p := range prev {
+			if _, ok := next[name]; !ok {
+				next[name] = p
+			}
+		}
+		c.mu.Lock()
+		c.stored[s] = next
+		c.mu.Unlock()
+	}
+	var out []web.Summary
+	for info, err := range s.d.List(ctx, "pypi/") {
+		if err != nil {
+			keep()
+			return nil, err
+		}
+		seg, rest, ok := strings.Cut(strings.TrimPrefix(info.Key, "pypi/"), "/")
+		if !ok || rest != "index.json" {
+			continue
+		}
+		name, err := storage.UnescapeSegment(seg)
+		if err != nil {
+			continue
+		}
+		if p, ok := prev[name]; ok && p.size == info.Size && p.modTime.Equal(info.ModTime) && p.etag == info.ETag {
+			next[name] = p
+			out = append(out, p.summary)
+			continue
+		}
+		p, err := c.load(ctx, s, name)
+		if errors.Is(err, resolve.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			keep()
+			return nil, err
+		}
+		sum := c.summary(ctx, p)
+		next[name] = storedSummary{size: info.Size, modTime: info.ModTime, etag: info.ETag, summary: sum}
+		out = append(out, sum)
+	}
+	c.mu.Lock()
+	c.stored[s] = next
+	c.mu.Unlock()
 	return out, nil
 }
 

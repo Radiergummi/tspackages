@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -224,5 +225,24 @@ func TestUse(t *testing.T) {
 	got := Use("@s/ui", "1.1.0")
 	if len(got) != 2 || got[0].Label != "npm" || got[0].Text != "npm install @s/ui@1.1.0" || got[1].Label != "pnpm" || got[1].Text != "pnpm add @s/ui@1.1.0" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A package stored under claims the source no longer has isn't asked of it
+// by the endpoint, so the catalog must not list it.
+func TestCatalogFollowsClaims(t *testing.T) {
+	ctx := context.Background()
+	e := newStoreEnv(t, fsDriver(t))
+	e.mustPublish(t, "@s/ui", npmBody(t, withName("@s/ui")))
+	narrowed := NewStorageSource("hosted", []string{"@other/*"}, e.d, e.rec, inspectLimits, 16<<20, e.dir, slog.New(slog.DiscardHandler))
+	cat := NewCatalog([]Source{narrowed})
+	if pkgs, err := cat.Packages(ctx); err != nil || len(pkgs) != 0 {
+		t.Errorf("listed %+v (%v) although the source no longer claims the name", pkgs, err)
+	}
+	if _, err := cat.Package(ctx, "@s/ui"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("Package: %v, want not found", err)
+	}
+	if pkgs, err := NewCatalog([]Source{e.src}).Packages(ctx); err != nil || len(pkgs) != 1 {
+		t.Errorf("with the claim: %+v, %v", pkgs, err)
 	}
 }

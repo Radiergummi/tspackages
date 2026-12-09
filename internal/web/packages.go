@@ -97,7 +97,8 @@ func paginate(r *http.Request, n, per int, base string) (start, end int, p pager
 	page := 1
 	if v := r.URL.Query().Get("page"); v != "" {
 		var err error
-		if page, err = strconv.Atoi(v); err != nil || page < 1 {
+		// Compared before it is multiplied: a huge number must not wrap.
+		if page, err = strconv.Atoi(v); err != nil || page < 1 || page > (max(n, 1)-1)/per+1 {
 			return 0, 0, p, false
 		}
 	}
@@ -133,6 +134,7 @@ func (w *Web) notReady(rw http.ResponseWriter, r *http.Request) {
 }
 
 type listData struct {
+	Stale                          string // staleLoading, staleFailed or ""
 	Ecosystem, Title, Noun, Client string
 	Count                          int
 	Rows                           []row
@@ -156,7 +158,7 @@ func (w *Web) packages(rw http.ResponseWriter, r *http.Request, c identity.Calle
 		w.fail(rw, r, http.StatusNotFound)
 		return
 	}
-	d := listData{Ecosystem: s.Ecosystem, Title: s.Title, Noun: s.Noun, Client: s.Client, Count: len(pkgs), Pager: pg}
+	d := listData{Stale: w.stale(s.Ecosystem), Ecosystem: s.Ecosystem, Title: s.Title, Noun: s.Noun, Client: s.Client, Count: len(pkgs), Pager: pg}
 	now := time.Now()
 	for _, p := range pkgs[start:end] {
 		d.Rows = append(d.Rows, rowOf(s, p, now, false))

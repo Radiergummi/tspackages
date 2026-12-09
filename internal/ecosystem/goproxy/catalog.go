@@ -46,6 +46,11 @@ func Use(path, version string) []web.Code {
 	return []web.Code{{Text: "go get " + path + "@" + version}}
 }
 
+// notReady is the error for a source that hasn't loaded its stored versions.
+func notReady(g *GitSource) error {
+	return fmt.Errorf("%w: go source %q has not finished its first pass", web.ErrNotReady, g.name)
+}
+
 // stored is a module path in the source that serves it.
 type stored struct {
 	path     string
@@ -63,6 +68,9 @@ func (c *catalog) find(p string) (stored, error) {
 		if !ok {
 			continue
 		}
+		if !g.loaded.Load() {
+			return stored{}, notReady(g)
+		}
 		idx := g.idx.Load()
 		s := stored{path: p, mod: mod, g: g, idx: idx}
 		for _, v := range slices.Backward(idx.versions[p]) {
@@ -74,6 +82,12 @@ func (c *catalog) find(p string) (stored, error) {
 		// except the module's own path, which is listed while it is empty.
 		if len(s.versions) == 0 && p != mod.Path {
 			continue
+		}
+		// Nothing stored and the remote not synced since the start: the
+		// source can't say yet whether the module has versions, and the
+		// endpoint answers 503 for it.
+		if len(s.versions) == 0 && !g.synced(mod.Remote) {
+			return stored{}, notReady(g)
 		}
 		return s, nil
 	}
@@ -139,6 +153,9 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 	var out []web.Summary
 	seen := map[string]bool{}
 	for _, g := range c.sources {
+		if !g.loaded.Load() {
+			return nil, notReady(g)
+		}
 		idx := g.idx.Load()
 		var paths []string
 		for _, mod := range g.modules {
@@ -152,6 +169,8 @@ func (c *catalog) Packages(ctx context.Context) ([]web.Summary, error) {
 			if seen[p] {
 				continue
 			}
+			// A module the source can't describe yet is left out until its
+			// remote has synced.
 			s, err := (&catalog{sources: []*GitSource{g}, mods: c.mods}).find(p)
 			if err != nil {
 				continue
