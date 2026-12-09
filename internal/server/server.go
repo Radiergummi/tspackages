@@ -174,10 +174,12 @@ func Build(ctx context.Context, cfg *config.Config, who identity.Whoiser, log *s
 		e.Mount(mux)
 	}
 	metrics.SetRejected(limiter.Rejected)
-	web.New(web.Options{
+	pages := web.New(web.Options{
 		Hostname: cfg.Tailscale.Hostname, Capability: cfg.Tailscale.Capability, Ecosystems: ecos, Sources: status,
 		Moved: pinStore.Moved, Sections: sections, Ready: stores.ready,
-	}).Mount(mux)
+	})
+	pages.Mount(mux)
+	loops = append(loops, pages.Run)
 
 	handler := identity.Middleware(who, peercap.Cap(cfg.Tailscale.Capability), log)(limiter.Middleware()(maven.CollapseSlashes(mux)))
 	start := func(ctx context.Context) {

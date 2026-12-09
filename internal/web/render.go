@@ -65,6 +65,7 @@ func (w *Web) render(rw http.ResponseWriter, r *http.Request, name string, p pag
 	}
 	if known {
 		v.Who = c.String()
+		v.Failing = w.failing(c)
 	}
 	var buf bytes.Buffer
 	if err := pages[name].ExecuteTemplate(&buf, "layout", v); err != nil {

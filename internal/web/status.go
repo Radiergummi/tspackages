@@ -2,10 +2,12 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -31,6 +33,8 @@ type Web struct {
 	moved      func() []pins.MovedTag
 	sections   []Section
 	ready      func(ctx context.Context) error
+	refresh    time.Duration
+	snap       atomic.Pointer[snapshot]
 
 	readyTimeout time.Duration
 }
@@ -40,9 +44,12 @@ type Web struct {
 type Options struct {
 	Hostname   string // fallback host for client snippets when a request carries none
 	Capability string // the app capability; the 403 page names it
-	Ecosystems []ecosystem.Ecosystem
-	Sources    []StatusSource
-	Moved      func() []pins.MovedTag
+	// RefreshInterval is how often Run takes a new snapshot of the catalogs
+	// and the sources' health; 0 means 30 seconds.
+	RefreshInterval time.Duration
+	Ecosystems      []ecosystem.Ecosystem
+	Sources         []StatusSource
+	Moved           func() []pins.MovedTag
 	// Sections describe the ecosystems' parts of the page, in display order.
 	Sections []Section
 	Ready    func(ctx context.Context) error
@@ -51,7 +58,7 @@ type Options struct {
 // New returns the pages and probes.
 func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
-		ready: o.Ready, readyTimeout: 5 * time.Second}
+		ready: o.Ready, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), readyTimeout: 5 * time.Second}
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
 	}

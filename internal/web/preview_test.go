@@ -16,12 +16,6 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// named is a mounted ecosystem that serves nothing.
-type named string
-
-func (n named) Name() string       { return string(n) }
-func (named) Mount(*http.ServeMux) {}
-
 // previewWeb has every ecosystem whose section the web tests can import.
 func previewWeb() *web.Web {
 	return web.New(web.Options{

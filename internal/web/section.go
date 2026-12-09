@@ -45,6 +45,18 @@ type Section struct {
 	Noun      string        // what it serves, singular: "package", "module"
 	Match     authz.Matcher // matches the ecosystem's package names against capability rules
 	Guide     []Step        // the setup guide, in order
+	// Catalog lists what the ecosystem's git and storage sources serve; nil:
+	// the ecosystem lists nothing.
+	Catalog Catalog
+	// Key maps a package name to the form capability rules match; nil
+	// lowercases it.
+	Key func(name string) string
+	// Use returns the blocks that add version of a package to a project, one
+	// per client; nil shows none.
+	Use func(name, version string) []Code
+	// Shadowed names a registry source that is asked before the source that
+	// serves the package with this key, or ""; nil: none ever is.
+	Shadowed func(key string) string
 	// MovedPackage names the package a moved tag's remote declares, so the
 	// page shows the tag only to callers allowed to read that package. Nil:
 	// the ecosystem pins nothing and its moved tags are hidden.
