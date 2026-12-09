@@ -126,3 +126,12 @@ func TestGuideSteps(t *testing.T) {
 		t.Errorf("client %q, noun %q, language %q, summary %q", sec.Client, sec.Noun, sec.Language, sec.Summary)
 	}
 }
+
+// apt's card on the setup index carries its logo, as every ecosystem's does.
+func TestSetupIndexLogo(t *testing.T) {
+	body := page(t, "/setup", nil, "apt:hello")
+	_, card, ok := strings.Cut(body, `href="/setup/apt"`)
+	if card, _, _ = strings.Cut(card, "</a>"); !ok || !strings.Contains(card, `<svg class="logo"`) {
+		t.Errorf("apt card lacks a logo:\n%.300s", card)
+	}
+}
