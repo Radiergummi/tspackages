@@ -155,7 +155,7 @@ func getPage[T any](ctx context.Context, a *App, target string, decode func(io.R
 		if have {
 			req.Header.Set("If-None-Match", cached.etag)
 		}
-		resp, err := a.c.Do(req)
+		resp, err := a.client.Do(req)
 		if err != nil {
 			return fmt.Errorf("github: %w", err)
 		}

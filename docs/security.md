@@ -200,10 +200,10 @@ tailnet. Read this before you deploy.
   a tampered download before the first pass would be pinned as genuine. The
   window is the time between upload and the first pass.
 - The App private key is a long-lived credential on the node, like the S3
-  keys; protect it likewise. Installation tokens are short-lived and carry
-  the permissions the App is registered with (tspackages requests no
-  narrower scope), so register the App with only `contents: read` and
-  `metadata: read`. Tokens are never logged and are sent only to the API
+  keys; protect it likewise. Installation tokens are short-lived, and
+  tspackages requests them with only `contents: read` and `metadata: read`;
+  register the App with only those too, so the key itself can't mint
+  more. Tokens are never logged and are sent only to the API
   host, never to the download host a release asset redirects to.
 - A `github` source for GitHub Enterprise Server dials the API host and the
   `fetch_hosts` through tspackages' tailnet node and accepts Tailscale

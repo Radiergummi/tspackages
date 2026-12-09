@@ -144,7 +144,7 @@ func TestOpenAssetNoAuthAtDownloadHost(t *testing.T) {
 	cu, _ := url.Parse(cdn.URL)
 	au, _ := url.Parse(f.URL)
 	c := upstream.New(upstream.Options{FetchHosts: []string{au.Hostname(), cu.Hostname()}, AllowPrivateForTesting: true})
-	a := New(c, f.URL, 123, 7, testKey, clk.now)
+	a := apiApp(t, c, f.URL, clk)
 	body, size, err := a.OpenAsset(t.Context(), Repo{FullName: "o/r"}, 5, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestAPIURLWithBasePath(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 	c := upstream.New(upstream.Options{FetchHosts: []string{u.Hostname()}, AllowPrivateForTesting: true})
-	a := New(c, srv.URL+"/api/v3/", 1, 7, testKey, clk.now)
+	a := apiApp(t, c, srv.URL+"/api/v3/", clk)
 	if _, err := a.Releases(t.Context(), Repo{FullName: "o/r"}); err != nil {
 		t.Fatal(err)
 	}

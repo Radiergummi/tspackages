@@ -1,6 +1,8 @@
-// Package githubapp mints GitHub App installation tokens: short-lived (one
-// hour) tokens a GitHub App's installation grants, each narrowed to the
-// repositories and permissions it is minted for.
+// Package githubapp acts as one installation of a GitHub App. It mints
+// installation tokens, short-lived (one hour) and each narrowed to the
+// repositories and permissions it is minted for, and it lists repositories,
+// releases and release assets through the REST API. It is the only code that
+// mints GitHub App tokens or talks to the GitHub API as an App.
 package githubapp
 
 import (
@@ -17,9 +19,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/radiergummi/tspackages/internal/upstream"
@@ -32,25 +35,42 @@ const API = "https://api.github.com"
 // request starts with a token about to lapse (git fetches can run long).
 const refreshMargin = 10 * time.Minute
 
+// apiPermissions are what the listing and asset calls need, and all their
+// tokens are minted with.
+var apiPermissions = map[string]string{"contents": "read", "metadata": "read"}
+
 type Options struct {
 	// ClientID is the App's client ID (or its numeric App ID), the JWT issuer.
 	ClientID       string
 	InstallationID int64
 	// PrivateKey is the App's PEM private key, PKCS#1 or PKCS#8.
 	PrivateKey string
-	// BaseURL is the REST API; empty means API. Tests point it elsewhere.
+	// BaseURL is the REST API root, such as a GitHub Enterprise Server's
+	// https://<host>/api/v3/; empty means API.
 	BaseURL string
-	// Client makes the mint requests; its allowlist must cover BaseURL.
+	// Client makes every request; its allowlist must cover BaseURL.
 	Client *upstream.Client
+	// Now is the clock; nil means time.Now. Tests set it.
+	Now func() time.Time
 }
 
-// App mints installation tokens for one installation of a GitHub App.
+// App is one installation of a GitHub App. It is safe for concurrent use.
 type App struct {
 	clientID string
 	install  int64
-	url      string
+	api      *url.URL
 	key      *rsa.PrivateKey
 	client   *upstream.Client
+	now      func() time.Time
+	// apiTokens are the tokens of the listing and asset calls.
+	apiTokens *TokenSource
+
+	mu        sync.Mutex // guards remaining, reset and pages
+	remaining int
+	reset     time.Time
+	pages     map[string]cachedPage
+
+	onResponse atomic.Pointer[func(status int)]
 }
 
 func New(o Options) (*App, error) {
@@ -61,17 +81,24 @@ func New(o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimSuffix(o.BaseURL, "/")
+	base := o.BaseURL
 	if base == "" {
 		base = API
 	}
-	return &App{
-		clientID: o.ClientID,
-		install:  o.InstallationID,
-		url:      base + "/app/installations/" + strconv.FormatInt(o.InstallationID, 10) + "/access_tokens",
-		key:      key,
-		client:   o.Client,
-	}, nil
+	api, err := url.Parse(base)
+	if err != nil || (api.Scheme != "https" && api.Scheme != "http") || api.Host == "" {
+		return nil, errors.New("githubapp: the API URL is not an http(s) URL with a host")
+	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
+	a := &App{
+		clientID: o.ClientID, install: o.InstallationID, api: api, key: key, client: o.Client, now: now,
+		remaining: -1, pages: map[string]cachedPage{},
+	}
+	a.apiTokens = a.Tokens(nil, apiPermissions)
+	return a, nil
 }
 
 // InstallationID is the installation the App mints tokens for.
@@ -120,9 +147,10 @@ type TokenSource struct {
 func (s *TokenSource) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.token != "" && time.Until(s.expires) > refreshMargin {
+	if s.token != "" && s.expires.Sub(s.app.now()) > refreshMargin {
 		return s.token, nil
 	}
+	s.token = ""
 	tok, exp, err := s.app.mint(ctx, s.repos, s.perms)
 	if err != nil {
 		return "", err
@@ -131,8 +159,17 @@ func (s *TokenSource) Token(ctx context.Context) (string, error) {
 	return tok, nil
 }
 
+// forget drops tok, which GitHub refused, if it is still the one handed out.
+func (s *TokenSource) forget(tok string) {
+	s.mu.Lock()
+	if s.token == tok {
+		s.token = ""
+	}
+	s.mu.Unlock()
+}
+
 func (a *App) mint(ctx context.Context, repos []string, perms map[string]string) (string, time.Time, error) {
-	jwt, err := a.jwt(time.Now())
+	jwt, err := a.jwt(a.now())
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -143,7 +180,11 @@ func (a *App) mint(ctx context.Context, repos []string, perms map[string]string)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	resp, err := a.client.Post(ctx, a.url, http.Header{
+	target, err := a.apiURL("/app/installations/"+strconv.FormatInt(a.install, 10)+"/access_tokens", "")
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	resp, err := a.client.Post(ctx, target, http.Header{
 		"Authorization":        {"Bearer " + jwt},
 		"Accept":               {"application/vnd.github+json"},
 		"Content-Type":         {"application/json"},
@@ -153,6 +194,8 @@ func (a *App) mint(ctx context.Context, repos []string, perms map[string]string)
 		return "", time.Time{}, fmt.Errorf("githubapp: mint installation token: %w", err)
 	}
 	defer resp.Body.Close()
+	a.observe(resp.StatusCode)
+	a.noteRate(resp.Header)
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("githubapp: mint installation token: %w", err)

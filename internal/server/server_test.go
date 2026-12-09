@@ -479,7 +479,7 @@ func TestBuildServesCatalog(t *testing.T) {
 	cfg.Ecosystems["composer"] = config.Ecosystem{Sources: []config.Source{
 		{Name: "hosted", Type: "storage", Claims: []string{"acme/*"}, Store: "main"},
 	}}
-	h, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"],"write":["composer:acme/*"]}`), quiet, Hooks{})
+	h, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"],"write":["composer:acme/*"]}`), nil, quiet, Hooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestBuildGitHubSource(t *testing.T) {
 			t.Errorf("/metrics lacks %s", want)
 		}
 	}
-	page := do(h, "GET", "/", nil).Body.String()
+	page := do(h, "GET", "/status", nil).Body.String()
 	for _, want := range []string{"acme-lib", "acme/lib", "indexed at ", "installation 2, 1 repositories granted", "1 unclaimed assets skipped"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("status page lacks %q", want)
@@ -643,7 +643,7 @@ func TestGitHubStatusFiltersByReadRules(t *testing.T) {
 	startLoops(t, start)
 	page := func(addr string) func() *httptest.ResponseRecorder {
 		return func() *httptest.ResponseRecorder {
-			r := httptest.NewRequest("GET", "/", nil)
+			r := httptest.NewRequest("GET", "/status", nil)
 			r.RemoteAddr = addr
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)

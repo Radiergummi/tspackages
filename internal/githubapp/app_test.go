@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,13 +22,31 @@ import (
 	"github.com/radiergummi/tspackages/internal/upstream"
 )
 
-var testKey = func() *rsa.PrivateKey {
+var apiKey = func() *rsa.PrivateKey {
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
 	return k
 }()
+
+var apiKeyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(apiKey)}))
+
+// apiApp is App 123's installation 7 at the API root base, reached through c.
+func apiApp(t *testing.T, c *upstream.Client, base string, clk *clock) *App {
+	t.Helper()
+	a, err := New(Options{ClientID: "123", InstallationID: 7, PrivateKey: apiKeyPEM, BaseURL: base, Client: c, Now: clk.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// clientFor is an upstream client allowed to reach rawURL's host.
+func clientFor(rawURL string) *upstream.Client {
+	u, _ := url.Parse(rawURL)
+	return upstream.New(upstream.Options{FetchHosts: []string{u.Hostname()}, AllowPrivateForTesting: true})
+}
 
 type clock struct {
 	mu sync.Mutex
@@ -54,6 +73,7 @@ type fakeAPI struct {
 	mu       sync.Mutex
 	posts    int
 	jwts     []string
+	perms    []map[string]string // each token request's permissions
 	lifetime time.Duration
 	clk      *clock
 }
@@ -67,6 +87,11 @@ func newFakeAPI(t *testing.T, clk *clock, h http.HandlerFunc) *fakeAPI {
 			f.posts++
 			n := f.posts
 			f.jwts = append(f.jwts, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			var body struct {
+				Permissions map[string]string `json:"permissions"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.perms = append(f.perms, body.Permissions)
 			exp := clk.now().Add(f.lifetime)
 			f.mu.Unlock()
 			w.Header().Set("X-Ratelimit-Remaining", "4999")
@@ -92,9 +117,7 @@ func (f *fakeAPI) postCount() int {
 
 func (f *fakeAPI) app(t *testing.T, clk *clock) *App {
 	t.Helper()
-	u, _ := url.Parse(f.URL)
-	c := upstream.New(upstream.Options{FetchHosts: []string{u.Hostname()}, AllowPrivateForTesting: true})
-	return New(c, f.URL+"/", 123, 7, testKey, clk.now)
+	return apiApp(t, clientFor(f.URL), f.URL+"/", clk)
 }
 
 func TestJWT(t *testing.T) {
@@ -133,8 +156,25 @@ func TestJWT(t *testing.T) {
 		t.Errorf("claims = %+v (now %d)", claims, now)
 	}
 	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	if err := rsa.VerifyPKCS1v15(&testKey.PublicKey, crypto.SHA256, sum[:], dec(parts[2])); err != nil {
+	if err := rsa.VerifyPKCS1v15(&apiKey.PublicKey, crypto.SHA256, sum[:], dec(parts[2])); err != nil {
 		t.Errorf("signature: %v", err)
+	}
+}
+
+// The listing and asset calls use tokens narrowed to what they need.
+func TestAPITokensNarrowed(t *testing.T) {
+	clk := newClock()
+	f := newFakeAPI(t, clk, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"repositories":[]}`))
+	})
+	if _, err := f.app(t, clk).Repositories(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := map[string]string{"contents": "read", "metadata": "read"}
+	if len(f.perms) != 1 || !maps.Equal(f.perms[0], want) {
+		t.Fatalf("token permissions = %v, want %v", f.perms, want)
 	}
 }
 
@@ -248,9 +288,7 @@ func TestTokenNeverInErrors(t *testing.T) {
 		http.Error(w, "nope "+r.Header.Get("Authorization"), http.StatusForbidden)
 	}))
 	defer g.Close()
-	u, _ := url.Parse(g.URL)
-	b := New(upstream.New(upstream.Options{FetchHosts: []string{u.Hostname()}, AllowPrivateForTesting: true}),
-		g.URL, 123, 7, testKey, clk.now)
+	b := apiApp(t, clientFor(g.URL), g.URL, clk)
 	_, err = b.Repositories(t.Context())
 	if err == nil || strings.Contains(err.Error(), "eyJ") || strings.Contains(err.Error(), "Bearer") {
 		t.Errorf("token error = %v", err)
@@ -265,9 +303,7 @@ func TestAuthFailedMarksTokenExchange(t *testing.T) {
 		http.Error(w, "bad credentials", http.StatusUnauthorized)
 	}))
 	defer g.Close()
-	u, _ := url.Parse(g.URL)
-	b := New(upstream.New(upstream.Options{FetchHosts: []string{u.Hostname()}, AllowPrivateForTesting: true}),
-		g.URL, 123, 7, testKey, clk.now)
+	b := apiApp(t, clientFor(g.URL), g.URL, clk)
 	if b.InstallationID() != 7 {
 		t.Errorf("InstallationID() = %d", b.InstallationID())
 	}
@@ -283,19 +319,18 @@ func TestAuthFailedMarksTokenExchange(t *testing.T) {
 }
 
 func TestParseKey(t *testing.T) {
-	p1 := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(testKey)})
-	der8, err := x509.MarshalPKCS8PrivateKey(testKey)
+	der8, err := x509.MarshalPKCS8PrivateKey(apiKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p8 := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der8})
-	for name, p := range map[string][]byte{"pkcs1": p1, "pkcs8": p8} {
-		k, err := ParseKey(string(p))
-		if err != nil || !k.Equal(testKey) {
+	for name, p := range map[string]string{"pkcs1": apiKeyPEM, "pkcs8": string(p8)} {
+		k, err := parseKey(p)
+		if err != nil || !k.Equal(apiKey) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := ParseKey("not pem"); err == nil {
+	if _, err := parseKey("not pem"); err == nil {
 		t.Error("want error")
 	}
 }

@@ -74,8 +74,11 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/relay` — one upstream fetch per artifact, streamed to every
   waiting client from a temp file, cached only after its digest matched.
 - `internal/flight` — per-key single-flight shared by the ecosystems.
-- `internal/githubapp` — GitHub App installation tokens: the RS256 app
-  JWT, minting through `upstream`, caching until near expiry.
+- `internal/githubapp` — one GitHub App installation: the RS256 app JWT,
+  installation tokens narrowed per use and cached until near expiry, and
+  for pypi `github` sources conditional paginated listing of repositories
+  and releases, asset downloads and rate limits. Requests go through
+  `internal/upstream`.
 - `internal/githubrepo` — what GitHub says about a git source's
   repositories, for the web interface: fetched with ETags, kept in memory,
   only for the repositories it was given.
@@ -83,9 +86,6 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   npm packuments, Maven metadata).
 - `internal/ecosystem/composer` — names, Composer version parsing (port of
   composer/semver), the three sources, the HTTP handler.
-- `internal/githubapp` — GitHub App client: RS256 JWT, installation token
-  cache, conditional paginated listing of repositories and releases, rate
-  limits. Standard library only; requests go through `internal/upstream`.
 - `internal/ecosystem/pypi` — PEP 503 names, PEP 440 versions, filenames,
   the simple API (HTML + JSON), the four sources (`github`: release assets), pyproject discovery,
   PKG-INFO and deterministic sdists, the HTTP handler. Must not import
@@ -140,6 +140,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   metadata can't steer it to a private repository. The web interface
   reads repository data with a git source's token, for that source's
   repositories only, never for a repository named by package metadata.
+  A pypi `github` source has its own App, and its tokens are minted with
+  `contents: read` and `metadata: read` only; they go to its API host,
+  never to the host an asset download redirects to.
 - Upstream artifact bytes are verified against the declared hash before
   caching: the relay streams to clients while it hashes, commits to the
   cache only on a match, and breaks the client transfer on a mismatch. Whatever the declared hash, a dist whose sha256 differs from the

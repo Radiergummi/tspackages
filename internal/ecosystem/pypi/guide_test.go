@@ -12,7 +12,7 @@ import (
 // before anything else, and every block that names the registry takes the
 // host from the request.
 func TestGuideSteps(t *testing.T) {
-	sec := StatusSection(nil, nil)
+	sec := StatusSection(nil, nil, nil)
 	var titles []string
 	for _, s := range sec.Guide {
 		titles = append(titles, s.Title)

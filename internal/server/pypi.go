@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"time"
+	"strconv"
 
 	"github.com/radiergummi/tspackages/internal/config"
 	"github.com/radiergummi/tspackages/internal/ecosystem/pypi"
@@ -95,10 +95,6 @@ func buildPyPI(sh *shared, e config.Ecosystem) (built, error) {
 // githubSource builds a github source whose API client reaches GitHub
 // Enterprise Server's hosts through the tailnet dialer.
 func githubSource(sh *shared, s config.Source) (*pypi.GitHubSource, error) {
-	key, err := githubapp.ParseKey(s.PrivateKey)
-	if err != nil {
-		return nil, err
-	}
 	fetch, tailnet := config.GitHubFetchHosts(s)
 	if len(tailnet) > 0 && sh.dial == nil {
 		return nil, errors.New("GitHub Enterprise Server needs the tailnet dialer")
@@ -109,7 +105,16 @@ func githubSource(sh *shared, s config.Source) (*pypi.GitHubSource, error) {
 		TailnetDial:            sh.dial,
 		AllowPrivateForTesting: sh.hooks.AllowPrivateUpstreams,
 	})
-	app := githubapp.New(client, s.URL, s.AppID, s.InstallationID, key, time.Now)
+	app, err := githubapp.New(githubapp.Options{
+		ClientID:       strconv.FormatInt(s.AppID, 10),
+		InstallationID: s.InstallationID,
+		PrivateKey:     s.PrivateKey,
+		BaseURL:        s.URL,
+		Client:         client,
+	})
+	if err != nil {
+		return nil, err
+	}
 	app.OnResponse(func(status int) { metrics.ObserveGitHubRequest(s.Name, status) })
 	return pypi.NewGitHubSource(s.Name, s.Claims, app, s.URL, sh.stores.state, sh.relay, sh.records,
 		s.PollInterval, int64(sh.cfg.Limits.MaxArtifactBytes), sh.log), nil
