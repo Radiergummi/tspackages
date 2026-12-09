@@ -65,6 +65,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   /packages, setup guides at /setup, /access, the status page at /status,
   embedded assets, the `Catalog` interface each ecosystem implements; and
   /healthz, /readyz, /metrics).
+- `internal/readme` — a package's readme as HTML for the web interface:
+  Markdown rendered, then reduced to an allowlist of elements and
+  attributes; relative links and images go through the caller's resolvers.
 - `internal/highlight` — syntax highlighting of the web interface's code
   blocks: class-only spans from chroma, plain text for unknown languages
   and oversized blocks.
