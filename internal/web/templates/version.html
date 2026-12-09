@@ -14,7 +14,9 @@
 </li>
 {{end}}</ul>
 {{end}}{{if .Data.Requires}}<h2>Requires</h2>
-{{template "deps" .Data.Requires}}{{end}}</div>
+{{template "deps" .Data.Requires}}{{end}}{{if .Data.Readme}}<h2>Readme</h2>
+<article class="readme">{{.Data.Readme}}</article>
+{{end}}</div>
 <aside class="rail" aria-label="Details">
 <section aria-labelledby="r-origin">
 <h2 id="r-origin">Origin</h2>

@@ -36,6 +36,10 @@ const MaxBytes = 1 << 20
 type Options struct {
 	Image func(path string) string
 	Link  func(path string) string
+	// TopHeading is the level a readme's h1 becomes, with every heading
+	// below it moving down as far (never past h6): the page a readme sits in
+	// has headings of its own. 0 and 1 leave the levels as written.
+	TopHeading int
 }
 
 const (
@@ -148,6 +152,10 @@ func rewrite(clean []byte, o Options) string {
 		if n.Type != html.ElementNode {
 			continue
 		}
+		if level := headings[n.DataAtom]; level > 0 && o.TopHeading > 1 {
+			to := min(level+o.TopHeading-1, 6)
+			n.DataAtom, n.Data = headingAtoms[to], headingAtoms[to].String()
+		}
 		switch n.DataAtom {
 		case atom.A:
 			links = append(links, n)
@@ -202,6 +210,12 @@ func rewrite(clean []byte, o Options) string {
 	}
 	return out.String()
 }
+
+// headings maps a heading element to its level, and headingAtoms back.
+var (
+	headings     = map[atom.Atom]int{atom.H1: 1, atom.H2: 2, atom.H3: 3, atom.H4: 4, atom.H5: 5, atom.H6: 6}
+	headingAtoms = [7]atom.Atom{0, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6}
+)
 
 // resolve tells an absolute reference from a relative one. For a relative
 // one it returns the path, cleaned so that it can't leave the directory it

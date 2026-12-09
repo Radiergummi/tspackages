@@ -4,6 +4,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/authz"
 	"github.com/radiergummi/tspackages/internal/ecosystem"
 	"github.com/radiergummi/tspackages/internal/identity"
+	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/metrics"
 	"github.com/radiergummi/tspackages/internal/pins"
 )
@@ -37,6 +39,8 @@ type Web struct {
 	// catalogTimeout bounds one catalog's part of a refresh.
 	catalogTimeout time.Duration
 	snap           atomic.Pointer[snapshot]
+	// readmes holds rendered readmes by ecosystem, package and version.
+	readmes *lru.Cache[template.HTML]
 
 	readyTimeout time.Duration
 }
@@ -65,6 +69,7 @@ type Options struct {
 func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
 		ready: o.Ready, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
+	w.readmes = lru.New(32<<20, func(h template.HTML) int64 { return int64(len(h)) + 128 })
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
 	}

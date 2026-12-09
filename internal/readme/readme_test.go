@@ -207,3 +207,19 @@ var (
 	tagRE  = regexp.MustCompile(`<[a-z][^>]*>`)
 	attrRE = regexp.MustCompile(`\s(on[a-z]+|style|id|srcdoc)\s*=|(href|src)\s*=\s*"?\s*(javascript|data|vbscript|file):`)
 )
+
+// A readme sits inside a page that has its own headings, so its headings
+// move down to start at the level the page gives it.
+func TestRenderShiftsHeadings(t *testing.T) {
+	const md = "# One\n\n## Two\n\n<h3>Three</h3>\n\n###### Six\n"
+	if got := render(md, Options{TopHeading: 2}); !strings.Contains(got, "<h2>One</h2>") || !strings.Contains(got, "<h3>Two</h3>") ||
+		!strings.Contains(got, "<h4>Three</h4>") || !strings.Contains(got, "<h6>Six</h6>") || strings.Contains(got, "<h1") {
+		t.Errorf("top heading 2:\n%s", got)
+	}
+	if got := render(md, Options{TopHeading: 3}); !strings.Contains(got, "<h3>One</h3>") || !strings.Contains(got, "<h5>Three</h5>") || strings.Contains(got, "<h2") {
+		t.Errorf("top heading 3:\n%s", got)
+	}
+	if got := render(md); !strings.Contains(got, "<h1>One</h1>") {
+		t.Errorf("without a top heading the levels should stay:\n%s", got)
+	}
+}
