@@ -16,20 +16,29 @@ func StatusSection(changed func() []ChangedTarball) web.Section {
 		Ecosystem: "npm",
 		Title:     "npm",
 		Match:     Match,
-		Snippets: []web.Snippet{
+		Client:    "npm and pnpm",
+		Noun:      "package",
+		Guide: []web.Step{
 			{
-				Intro: template.HTML("npm (<code>.npmrc</code>). The token is never checked, but npm wants one for publishing. Don't add <code>@scope:registry=</code> lines that point elsewhere:"),
-				Code:  npmrc,
+				Title: "Point npm or pnpm at this registry",
+				Intro: template.HTML("Both read the project's <code>.npmrc</code>, or the one in your home directory. The token is a placeholder: npm won't publish without one, and the registry ignores it. " +
+					"Don't add <code>@scope:registry=</code> lines that point elsewhere. Lockfiles written against registry.npmjs.org install unchanged."),
+				Code: []web.Code{{File: ".npmrc", Text: npmrc}},
 			},
 			{
-				Intro: template.HTML("pnpm (<code>.npmrc</code>):"),
-				Code:  npmrc,
+				Title: "Add a package",
+				Code: []web.Code{
+					{Label: "npm", Text: "npm install <name>"},
+					{Label: "pnpm", Text: "pnpm add <name>"},
+				},
 			},
 			{
-				Intro: template.HTML("Publish: set <code>publishConfig</code> in <code>package.json</code> or pass the registry:"),
-				Code: "\"publishConfig\": {\"registry\": \"https://{{host}}/npm/\"}\n" +
-					"npm publish --registry https://{{host}}/npm/",
+				Title: "Publish a package",
+				Intro: template.HTML("Set the registry in <code>package.json</code>, so a publish from a machine with another configuration can't go to registry.npmjs.org. " +
+					"Then run <code>npm publish</code> or <code>pnpm publish</code>. A published version can't be replaced."),
+				Code: []web.Code{{File: "package.json", Text: "\"publishConfig\": {\"registry\": \"https://{{host}}/npm/\"}"}},
 			},
+			{Title: "Use it in CI", Intro: web.CIIntro},
 		},
 		Tables: []web.Table{
 			{

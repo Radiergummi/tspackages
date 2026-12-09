@@ -18,9 +18,7 @@
 {{range .Data.Shared}}{{template "table" .}}{{end}}
 {{range .Data.Sections}}
 <h2>{{.Title}}</h2>
-{{range .Snippets}}<p>{{.Intro}}</p>
-{{if .Code}}<pre>{{.Code}}</pre>
-{{end}}{{end}}{{range .Tables}}{{template "table" .}}{{end}}
+{{range .Tables}}{{template "table" .}}{{end}}
 {{end}}
 </div>
 {{end}}

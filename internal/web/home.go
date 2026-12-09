@@ -8,8 +8,8 @@ import (
 
 // homeEcosystem is one mounted ecosystem on the home page.
 type homeEcosystem struct {
-	Name  string // as in URLs: "composer"
-	Title string
+	Name   string // as in URLs: "composer"
+	Client string
 }
 
 type homeData struct {
@@ -34,7 +34,7 @@ func (w *Web) mounted() []Section {
 func (w *Web) home(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
 	var d homeData
 	for _, s := range w.mounted() {
-		d.Ecosystems = append(d.Ecosystems, homeEcosystem{Name: s.Ecosystem, Title: s.Title})
+		d.Ecosystems = append(d.Ecosystems, homeEcosystem{Name: s.Ecosystem, Client: s.Client})
 	}
 	w.render(rw, r, "home.html", page{Title: "Packages", Nav: "packages", Data: d})
 }

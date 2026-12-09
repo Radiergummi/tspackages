@@ -1,7 +1,7 @@
 {{define "content"}}<h1>Packages</h1>
 {{if .Data.Ecosystems}}<p class="lede">This registry serves these ecosystems. Each guide shows how to point a client at {{.Host}}.</p>
 <ul class="pkgs">
-{{range .Data.Ecosystems}}<li><a class="name" href="/setup/{{.Name}}">Set up {{.Title}}</a></li>
+{{range .Data.Ecosystems}}<li><a class="name" href="/setup/{{.Name}}">Set up {{.Client}}</a></li>
 {{end}}</ul>
 {{else}}<p class="lede">No ecosystem is configured on this registry.</p>
 {{end}}{{end}}

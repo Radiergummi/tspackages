@@ -28,9 +28,9 @@ func goReader(patterns ...string) *identity.Caller {
 	return &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: patterns}}}
 }
 
-func goSection(rows func() []web.Row, snippets ...web.Snippet) web.Section {
+func goSection(rows func() []web.Row, guide ...web.Step) web.Section {
 	return web.Section{
-		Ecosystem: "go", Title: "Go", Match: goMatch, Snippets: snippets,
+		Ecosystem: "go", Title: "Go", Client: "Go", Noun: "module", Match: goMatch, Guide: guide,
 		Tables: []web.Table{{Title: "Things", Level: 3, Empty: "Nothing.", Columns: []string{"Name"}, Rows: rows}},
 	}
 }
@@ -86,23 +86,5 @@ func TestSectionHiddenWhenEcosystemNotMounted(t *testing.T) {
 	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{fakeEco{}}, Sections: []web.Section{goSection(nil)}})
 	if body := serve(t, w, "/status", goReader("*")).Body.String(); strings.Contains(body, "Go</h2>") || strings.Contains(body, "Things") {
 		t.Error("section of an unmounted ecosystem rendered")
-	}
-}
-
-func TestSnippetHostEscaped(t *testing.T) {
-	sec := goSection(nil, web.Snippet{Intro: "Set <code>GOPROXY</code>:", Code: "GOPROXY=https://{{host}}/go"}, web.Snippet{Intro: "Only intro."})
-	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{sec}})
-	r := serveHost(t, w, "a<b", goReader("*"))
-	body := r.Body.String()
-	for _, want := range []string{"GOPROXY=https://a&lt;b/go", "Set <code>GOPROXY</code>:", "<p>Only intro.</p>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q", want)
-		}
-	}
-	if strings.Contains(body, "a<b") {
-		t.Error("host not escaped")
-	}
-	if strings.Count(body, "<pre>") != 1 {
-		t.Error("a snippet without code rendered a pre block")
 	}
 }

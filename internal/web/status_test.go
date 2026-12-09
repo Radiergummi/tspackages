@@ -89,10 +89,8 @@ func TestStatusShowsMovedTag(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"v1.0.0&lt;script&gt;", "never indexed", "&lt;b&gt;bad&lt;/b&gt;", "a/b", "r2",
-		`{"repositories":[{"type":"composer","url":"https://pkgs.tail.ts.net/composer"},{"packagist.org":false}]}`,
-		"curl -fT pkg.zip https://pkgs.tail.ts.net/composer/upload/",
 	} {
-		if !strings.Contains(strings.ReplaceAll(body, "&#34;", `"`), want) {
+		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
 		}
 	}
@@ -296,7 +294,7 @@ func TestStatusShowsPyPIByReadRules(t *testing.T) {
 	})
 	c := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: []string{"pypi:acme-*"}}}}
 	body := serve(t, w, "/status", c).Body.String()
-	for _, want := range []string{"PyPI", "index-url = https://pkgs.tail.ts.net/pypi/simple/", "acme-core", "changed without a version bump", "api@&lt;2&gt;", "acme-dyn", "version is dynamic"} {
+	for _, want := range []string{"PyPI", "acme-core", "changed without a version bump", "api@&lt;2&gt;", "acme-dyn", "version is dynamic"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
 		}

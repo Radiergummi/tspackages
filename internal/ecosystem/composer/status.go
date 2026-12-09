@@ -8,7 +8,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is Composer's part of the status page. Nil conflicts or
+// StatusSection is Composer's part of the pages. Nil conflicts or
 // changed report nothing; a nil movedPackage hides moved tags. The tables for
 // name conflicts and changed archives are part of this section, so they are
 // absent from the page when Composer isn't mounted.
@@ -17,15 +17,30 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 		Ecosystem: "composer",
 		Title:     "Composer",
 		Match:     Match,
-		Snippets: []web.Snippet{
+		Client:    "Composer",
+		Noun:      "package",
+		Guide: []web.Step{
 			{
-				Intro: template.HTML("Add to <code>composer.json</code>:"),
-				Code:  `{"repositories":[{"type":"composer","url":"https://{{host}}/composer"},{"packagist.org":false}]}`,
+				Title: "Point Composer at this registry",
+				Intro: template.HTML("Add the registry to <code>composer.json</code> and switch Packagist off, so every name resolves here. No <code>auth.json</code> is needed."),
+				Code: []web.Code{{File: "composer.json", Text: "{\n" +
+					"  \"repositories\": [\n" +
+					"    {\"type\": \"composer\", \"url\": \"https://{{host}}/composer\"},\n" +
+					"    {\"packagist.org\": false}\n" +
+					"  ]\n" +
+					"}"}},
 			},
 			{
-				Intro: "Upload a package:",
-				Code:  "curl -fT pkg.zip https://{{host}}/composer/upload/<vendor>/<name>/<version>",
+				Title: "Add a package",
+				Code:  []web.Code{{Text: "composer require <vendor>/<name>"}},
 			},
+			{
+				Title: "Publish a package",
+				Intro: template.HTML("A package built from a git repository needs no upload: tag a commit. Otherwise upload a zip of the package. " +
+					"The version comes from the URL, the name must match the <code>composer.json</code> inside the zip, and a published version can't be replaced."),
+				Code: []web.Code{{Text: "curl -fT pkg.zip https://{{host}}/composer/upload/<vendor>/<name>/<version>"}},
+			},
+			{Title: "Use it in CI", Intro: web.CIIntro},
 		},
 		MovedPackage: movedPackage,
 		Tables: []web.Table{

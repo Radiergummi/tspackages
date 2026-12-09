@@ -36,22 +36,15 @@ type Table struct {
 	Rows    func() []Row
 }
 
-// Snippet is a client-configuration hint. Intro is trusted HTML and must be
-// built only from server-side strings, never request data. Code is plain
-// text, shown in a pre block when not empty; "{{host}}" in it is replaced
-// with the request host before the text is escaped.
-type Snippet struct {
-	Intro template.HTML
-	Code  string
-}
-
-// Section is one ecosystem's part of the status page. It is shown when an
+// Section is one ecosystem's part of the pages. It is shown when an
 // ecosystem of the same name is mounted.
 type Section struct {
 	Ecosystem string
-	Title     string        // h2
+	Title     string        // "Composer", "PyPI"
+	Client    string        // the clients its guide is for: "Composer", "pip and uv"
+	Noun      string        // what it serves, singular: "package", "module"
 	Match     authz.Matcher // matches the ecosystem's package names against capability rules
-	Snippets  []Snippet
+	Guide     []Step        // the setup guide, in order
 	// MovedPackage names the package a moved tag's remote declares, so the
 	// page shows the tag only to callers allowed to read that package. Nil:
 	// the ecosystem pins nothing and its moved tags are hidden.
@@ -63,13 +56,8 @@ type Section struct {
 
 type (
 	sectionView struct {
-		Title    string
-		Snippets []snippetView
-		Tables   []tableView // level 3
-	}
-	snippetView struct {
-		Intro template.HTML
-		Code  string
+		Title  string
+		Tables []tableView // level 3
 	}
 	tableView struct {
 		ID      string // of the heading that names the table
@@ -93,11 +81,8 @@ func (s Section) readable(c identity.Caller, pkgs []string) bool {
 	return false
 }
 
-func (s Section) view(c identity.Caller, host string) sectionView {
+func (s Section) view(c identity.Caller) sectionView {
 	v := sectionView{Title: s.Title}
-	for _, sn := range s.Snippets {
-		v.Snippets = append(v.Snippets, snippetView{Intro: sn.Intro, Code: strings.ReplaceAll(sn.Code, "{{host}}", host)})
-	}
 	for i, t := range s.Tables {
 		if t.Level == 3 {
 			v.Tables = append(v.Tables, s.tableView(c, i))

@@ -65,6 +65,8 @@ func New(o Options) *Web {
 func (w *Web) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", w.page(w.home))
 	mux.HandleFunc("GET /status", w.page(w.status))
+	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
+	mux.HandleFunc("GET /setup/{eco}", w.page(w.setup))
 	mux.HandleFunc("GET /assets/{file}", w.requireCaller(w.asset))
 	mux.HandleFunc("GET /healthz", w.requireCaller(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -126,10 +128,6 @@ type statusData struct {
 }
 
 func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Caller) {
-	host := r.Host
-	if host == "" {
-		host = w.hostname
-	}
 	var d statusData
 	mounted := map[string]bool{}
 	for _, e := range w.eco {
@@ -143,7 +141,7 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Ca
 	for _, s := range w.sections {
 		if mounted[s.Ecosystem] {
 			shown[s.Ecosystem] = s
-			d.Sections = append(d.Sections, s.view(caller, host))
+			d.Sections = append(d.Sections, s.view(caller))
 			for i, t := range s.Tables {
 				if t.Level == 2 {
 					d.Shared = append(d.Shared, s.tableView(caller, i))

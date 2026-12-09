@@ -1,0 +1,132 @@
+package web_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/radiergummi/tspackages/internal/ecosystem"
+	"github.com/radiergummi/tspackages/internal/ecosystem/composer"
+	"github.com/radiergummi/tspackages/internal/ecosystem/npm"
+	"github.com/radiergummi/tspackages/internal/web"
+)
+
+type npmEco struct{}
+
+func (npmEco) Name() string         { return "npm" }
+func (npmEco) Mount(*http.ServeMux) {}
+
+func setupWeb() *web.Web {
+	return web.New(web.Options{
+		Hostname:   "fallback",
+		Ecosystems: []ecosystem.Ecosystem{fakeEco{}, npmEco{}},
+		Sections:   []web.Section{composer.StatusSection(nil, nil, nil), npm.StatusSection(nil)},
+	})
+}
+
+func TestSetupRendersStepsWithHost(t *testing.T) {
+	rec := serve(t, setupWeb(), "/setup/composer", reader())
+	if rec.Code != 200 {
+		t.Fatalf("code %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"<h1>Set up Composer</h1>", `<ol class="steps">`, "https://pkgs.tail.ts.net/composer", "<pre data-copy><code>",
+		"composer.json", `<a href="/setup" aria-current="page">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "{{host}}") {
+		t.Error("a host placeholder was not replaced")
+	}
+	if n := strings.Count(body, "<h1"); n != 1 {
+		t.Errorf("%d h1 elements", n)
+	}
+}
+
+func TestSetupHostEscaped(t *testing.T) {
+	sec := goSection(nil,
+		web.Step{Title: "Point Go at this registry", Intro: "Set <code>GOPROXY</code>:", Code: []web.Code{{Text: "GOPROXY=https://{{host}}/go"}}},
+		web.Step{Title: "Only an intro", Intro: "Nothing to copy."})
+	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{sec}})
+	body := serveHost(t, w, "a<b", goReader("*"), "/setup/go").Body.String()
+	for _, want := range []string{"GOPROXY=https://a&lt;b/go", "Set <code>GOPROXY</code>:", "<p>Nothing to copy.</p>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "a<b") {
+		t.Error("host not escaped")
+	}
+	if strings.Count(body, "<pre") != 1 {
+		t.Error("a step without code rendered a pre block")
+	}
+}
+
+func TestSetupVariantsStackedWithLabels(t *testing.T) {
+	body := serve(t, setupWeb(), "/setup/npm", reader()).Body.String()
+	if !strings.Contains(body, "<h1>Set up npm and pnpm</h1>") {
+		t.Error("heading does not name both clients")
+	}
+	group := strings.Index(body, "<div data-variants>")
+	if group < 0 {
+		t.Fatal("no variant group")
+	}
+	rest := body[group:]
+	for _, label := range []string{"npm", "pnpm"} {
+		if !strings.Contains(rest, `<section data-variant="`+label+`">`) || !strings.Contains(rest, "<h3>"+label+"</h3>") {
+			t.Errorf("variant %q is not rendered under its label", label)
+		}
+	}
+	if !strings.Contains(rest, "pnpm add") || !strings.Contains(rest, "npm install") {
+		t.Error("the add-a-package commands are missing")
+	}
+}
+
+func TestSetupSingleBlockIsNotAVariantGroup(t *testing.T) {
+	if body := serve(t, setupWeb(), "/setup/composer", reader()).Body.String(); strings.Contains(body, `data-variant=""`) {
+		t.Error("an unlabelled block is rendered as a variant")
+	}
+}
+
+func TestSetupUnknownOrUnmounted404(t *testing.T) {
+	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{fakeEco{}},
+		Sections: []web.Section{composer.StatusSection(nil, nil, nil), npm.StatusSection(nil)}})
+	for _, p := range []string{"/setup/nope", "/setup/npm"} {
+		if rec := serve(t, w, p, reader()); rec.Code != 404 || !strings.Contains(rec.Body.String(), "<h1>Page not found</h1>") {
+			t.Errorf("%s: code %d", p, rec.Code)
+		}
+	}
+}
+
+func TestSetupExplainsErrors(t *testing.T) {
+	body := serve(t, setupWeb(), "/setup/composer", reader()).Body.String()
+	for _, want := range []string{`href="/access"`, "403", "404"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
+func TestSetupIndexLinksMountedGuides(t *testing.T) {
+	body := serve(t, setupWeb(), "/setup", reader()).Body.String()
+	for _, want := range []string{"<h1>Setup</h1>", `href="/setup/composer"`, `href="/setup/npm"`, "npm and pnpm"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
+func TestStatusNoLongerShowsGuides(t *testing.T) {
+	if body := serve(t, setupWeb(), "/status", reader()).Body.String(); strings.Contains(body, "repositories") {
+		t.Error("the status page still carries client configuration")
+	}
+}
+
+func TestSetupNeedsARule(t *testing.T) {
+	if rec := serve(t, setupWeb(), "/setup/composer", nil); rec.Code != 403 {
+		t.Errorf("code %d", rec.Code)
+	}
+}

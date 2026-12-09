@@ -21,7 +21,14 @@ func (fakeEco) Mount(*http.ServeMux) {}
 
 var _ ecosystem.Ecosystem = fakeEco{}
 
+// statusPage is the status page followed by the setup guide, as the caller
+// with the read rules sees them.
 func statusPage(t *testing.T, read ...string) string {
+	t.Helper()
+	return page(t, "/status", read...) + page(t, "/setup/npm", read...)
+}
+
+func page(t *testing.T, path string, read ...string) string {
 	t.Helper()
 	w := web.New(web.Options{
 		Hostname:   "fallback",
@@ -35,13 +42,13 @@ func statusPage(t *testing.T, read ...string) string {
 	})
 	mux := http.NewServeMux()
 	w.Mount(mux)
-	r := httptest.NewRequest("GET", "/", nil)
+	r := httptest.NewRequest("GET", path, nil)
 	r.Host = "pkgs.tail.ts.net"
 	r = r.WithContext(identity.WithCaller(r.Context(), identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: read}}}))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, r)
 	if rec.Code != 200 {
-		t.Fatalf("status page = %d", rec.Code)
+		t.Fatalf("%s = %d", path, rec.Code)
 	}
 	return strings.ReplaceAll(rec.Body.String(), "&#34;", `"`)
 }
@@ -52,7 +59,7 @@ func TestStatusSectionNPM(t *testing.T) {
 		"registry=https://pkgs.tail.ts.net/npm/",
 		"//pkgs.tail.ts.net/npm/:_authToken=tailscale",
 		`"publishConfig": {"registry": "https://pkgs.tail.ts.net/npm/"}`,
-		"npm publish --registry https://pkgs.tail.ts.net/npm/",
+		"npm install", "pnpm add",
 		"Changed tarballs", "@acme/core", "bbbb",
 	} {
 		if !strings.Contains(body, want) {

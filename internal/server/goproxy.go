@@ -146,14 +146,21 @@ func gonosumdb(e config.Ecosystem) string {
 	return strings.Join(out, ",")
 }
 
-// goSection is Go's part of the status page. noSumDB is the GONOSUMDB
-// value; "" leaves its line out of the snippet.
+// goSection is Go's part of the pages. noSumDB is the GONOSUMDB value; ""
+// leaves its line out of the guide.
 func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 	code := "go env -w GOPROXY=https://{{host}}/go\n"
 	if noSumDB != "" {
 		code += "go env -w GONOSUMDB=" + noSumDB + "\n"
 	}
 	code += "go env -u GOPRIVATE GONOPROXY"
+	env := "GOPROXY=https://{{host}}/go"
+	pointIntro := template.HTML("Use the registry as the only <code>GOPROXY</code> entry, without <code>,direct</code>: a 404 for a private module would fall through to the version control host. " +
+		"Unset <code>GOPRIVATE</code> and <code>GONOPROXY</code>, which would send private modules past the registry.")
+	if noSumDB != "" {
+		env += "\nGONOSUMDB=" + noSumDB
+		pointIntro += template.HTML(" <code>GONOSUMDB</code> lists the private module paths: their checksums are never asked of sum.golang.org.")
+	}
 	refusals := func(moved bool) []goproxy.Refusal {
 		var out []goproxy.Refusal
 		for _, g := range gitSrcs {
@@ -170,9 +177,24 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 		Ecosystem: "go",
 		Title:     "Go",
 		Match:     goproxy.Match,
-		Snippets: []web.Snippet{
-			{Intro: "Configure the go command:", Code: code},
-			{Intro: template.HTML("No <code>,direct</code>: a 404 for a private module would fall through to VCS.")},
+		Client:    "Go",
+		Noun:      "module",
+		Guide: []web.Step{
+			{
+				Title: "Point Go at this registry",
+				Intro: pointIntro,
+				Code:  []web.Code{{Text: code}},
+			},
+			{
+				Title: "Add a module",
+				Intro: "Private modules are built from git tags; a new tag is served within a minute.",
+				Code:  []web.Code{{Text: "go get <module path>@latest"}},
+			},
+			{
+				Title: "Use it in CI",
+				Intro: web.CIIntro + " Set the same variables in the job's environment.",
+				Code:  []web.Code{{Text: env}},
+			},
 		},
 		MovedPackage: func(m pins.MovedTag) string {
 			for _, g := range gitSrcs {
