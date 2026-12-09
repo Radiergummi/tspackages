@@ -168,7 +168,7 @@ func (c *catalog) Package(ctx context.Context, name string) (web.Package, error)
 }
 
 func (c *catalog) Version(ctx context.Context, name, version string) (web.Version, error) {
-	_, files, err := c.find(ctx, name)
+	s, files, err := c.find(ctx, name)
 	if err != nil {
 		return web.Version{}, err
 	}
@@ -182,6 +182,9 @@ func (c *catalog) Version(ctx context.Context, name, version string) (web.Versio
 	homepage, _ := first.fields.Get("Homepage")
 	out := web.Version{Name: name, Version: version, Time: first.uploaded, Description: synopsis(first.fields),
 		Homepage: strings.TrimSpace(homepage), Requires: relations(first.fields), Origin: web.Origin{Uploader: &first.uploader}}
+	if out.Suites, err = suites(ctx, s, v); err != nil {
+		return web.Version{}, err
+	}
 	slices.SortFunc(v, func(a, b catFile) int { return strings.Compare(a.deb.FileName(), b.deb.FileName()) })
 	for _, f := range v {
 		out.Files = append(out.Files, web.File{Name: f.deb.FileName(), Size: f.size, Digests: []web.Digest{{Label: "sha256", Value: f.sha256}}})
@@ -234,6 +237,43 @@ func extendedDescription(d string) string {
 		b.WriteString(strings.TrimRight(line, " \t") + "\n")
 	}
 	return b.String()
+}
+
+// suites lists the "suite/component"s that files, one version's, are
+// members of, sorted. One that only some of the files are in names their
+// architectures: "testing/main (arm64)".
+func suites(ctx context.Context, s *StorageSource, files []catFile) ([]string, error) {
+	d := files[0].deb
+	nameSeg, versionSeg := storage.EscapeSegment(d.Name), storage.EscapeSegment(StripEpoch(d.Version))
+	prefix := "apt/" + s.name + "/dists/"
+	in := map[string][]string{} // suite/component: architectures
+	for info, err := range s.d.List(ctx, prefix) {
+		if err != nil {
+			return nil, err
+		}
+		// <suite>/<component>/members/<name>/<version>/<arch>
+		parts := strings.Split(strings.TrimPrefix(info.Key, prefix), "/")
+		if len(parts) != 6 || parts[2] != "members" || parts[3] != nameSeg || parts[4] != versionSeg {
+			continue
+		}
+		suite, serr := storage.UnescapeSegment(parts[0])
+		component, cerr := storage.UnescapeSegment(parts[1])
+		arch, aerr := storage.UnescapeSegment(parts[5])
+		if serr != nil || cerr != nil || aerr != nil {
+			continue
+		}
+		in[suite+"/"+component] = append(in[suite+"/"+component], arch)
+	}
+	var out []string
+	for sc, archs := range in {
+		if len(archs) < len(files) {
+			slices.Sort(archs)
+			sc += " (" + strings.Join(archs, ", ") + ")"
+		}
+		out = append(out, sc)
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // byVersion groups files by version, highest first; each group is ordered

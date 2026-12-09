@@ -280,6 +280,23 @@ func TestPackageNamesRoundTrip(t *testing.T) {
 	}
 }
 
+// A version published in suites lists them in its details; one without
+// suites shows no such entry.
+func TestVersionPageSuites(t *testing.T) {
+	cat := schemaCatalog()
+	app := cat.vers["acme/app@1.0.0"]
+	app.Suites = []string{"stable/main", "testing/main (arm64)"}
+	cat.vers["acme/app@1.0.0"] = app
+	w := schemaWeb(t, cat)
+	body := serve(t, w, "/packages/composer/acme/app?version=1.0.0", acme).Body.String()
+	if !strings.Contains(body, "<dt>Suites</dt><dd>stable/main<br>testing/main (arm64)</dd>") {
+		t.Errorf("version page lacks its suites:\n%s", body)
+	}
+	if body := serve(t, w, "/packages/composer/acme/schema?version=2.4.1", acme).Body.String(); strings.Contains(body, "<dt>Suites</dt>") {
+		t.Error("a version without suites shows a Suites entry")
+	}
+}
+
 func TestVersionPage(t *testing.T) {
 	w := schemaWeb(t, schemaCatalog())
 	rec := serve(t, w, "/packages/composer/acme/schema?version=2.4.1", acme)

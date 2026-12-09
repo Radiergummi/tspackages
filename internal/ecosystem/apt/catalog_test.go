@@ -204,3 +204,36 @@ func TestCatalogReadme(t *testing.T) {
 		t.Errorf("readme file: err = %v", err)
 	}
 }
+
+// A version lists the suites and components its files are in; one that only
+// some of its architectures are in names them.
+func TestCatalogSuites(t *testing.T) {
+	ctx := context.Background()
+	e := newStEnv(t, fsDriver(t))
+	put := func(suite, component, ctl string) {
+		t.Helper()
+		if _, _, err := e.uploadBytes(suite, component, testutil.Deb(t, ctl, testutil.DebOptions{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	amd, arm := toolControl("1.0", "amd64"), toolControl("1.0", "arm64")
+	put("stable", "main", amd)
+	put("stable", "main", arm)
+	put("testing", "main", arm)
+	put("testing", "contrib", amd)
+	put("testing", "contrib", arm)
+	put("unstable", "main", toolControl("1.1", "amd64"))
+	put("experimental", "main", "Package: acme-tool-extra\nVersion: 1.0\nArchitecture: all\nMaintainer: A <a@example.com>\nDescription: d\n")
+	cat := NewCatalog([]Source{e.src})
+
+	v, err := cat.Version(ctx, "acme-tool", "1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"stable/main", "testing/contrib", "testing/main (arm64)"}; !slices.Equal(v.Suites, want) {
+		t.Errorf("suites %q, want %q", v.Suites, want)
+	}
+	if v, err := cat.Version(ctx, "acme-tool", "1.1"); err != nil || !slices.Equal(v.Suites, []string{"unstable/main"}) {
+		t.Errorf("1.1 suites %q, %v", v.Suites, err)
+	}
+}

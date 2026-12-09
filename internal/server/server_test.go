@@ -569,6 +569,9 @@ func TestBuildServesAPTCatalog(t *testing.T) {
 	if !strings.Contains(version.Body.String(), "<h2>Readme</h2>") || !strings.Contains(version.Body.String(), "<pre>More.\n</pre>") {
 		t.Errorf("version page lacks the extended description as its readme:\n%s", version.Body)
 	}
+	if !strings.Contains(version.Body.String(), "<dt>Suites</dt><dd>stable/main</dd>") {
+		t.Errorf("version page lacks the suite it was uploaded to:\n%s", version.Body)
+	}
 	hidden, missing := do(h, "GET", "/packages/apt/acme-secret", nil), do(h, "GET", "/packages/apt/acme-nope", nil)
 	if hidden.Code != http.StatusNotFound || hidden.Body.String() != missing.Body.String() {
 		t.Errorf("unreadable package = %d, and its page differs from a missing one's", hidden.Code)
