@@ -18,8 +18,10 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 			group, artifact, _ := strings.Cut(name, ":")
 			return Match(pattern, Coords{Group: group, Artifact: artifact})
 		},
-		Client: "Maven and Gradle",
-		Noun:   "package",
+		Client:   "Maven and Gradle",
+		Noun:     "package",
+		Language: "Java and Kotlin",
+		Summary:  "Resolve and deploy private artifacts with Maven and Gradle, without a server entry or credentials.",
 		Guide: []web.Step{
 			{
 				Title: "Point Maven or Gradle at this registry",

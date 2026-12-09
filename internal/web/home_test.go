@@ -6,30 +6,55 @@ import (
 	"testing"
 )
 
-func TestHomeListsMountedEcosystems(t *testing.T) {
+// Until the catalog exists, the start page has nothing of its own to show:
+// it leads to the setup guides and the navigation offers no "Packages".
+func TestRootLeadsToSetup(t *testing.T) {
 	rec := serve(t, newWeb(nil), "/", reader())
-	if rec.Code != 200 {
-		t.Fatalf("code %d", rec.Code)
+	if rec.Code != 303 || rec.Header().Get("Location") != "/setup" {
+		t.Fatalf("code %d, Location %q", rec.Code, rec.Header().Get("Location"))
 	}
-	body := rec.Body.String()
-	for _, want := range []string{"<h1>Packages</h1>", `href="/setup/composer"`, `<a href="/" aria-current="page">`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q", want)
+	if body := serve(t, newWeb(nil), "/setup", reader()).Body.String(); strings.Contains(body, ">Packages</a>") {
+		t.Error("the navigation offers a Packages page that doesn't exist yet")
+	}
+}
+
+// Sources are cards: an icon says whether the source is fine, with the same
+// in words for people who don't see the icon.
+func TestStatusSourcesAreCards(t *testing.T) {
+	body := serve(t, newWeb(nil), "/status", reader()).Body.String()
+	_, rest, ok := strings.Cut(body, `<ul class="cards" aria-labelledby="t-sources">`)
+	if !ok {
+		t.Fatalf("sources are not a card list:\n%s", body)
+	}
+	list, _, _ := strings.Cut(rest, "</ul>")
+	cards := strings.Split(list, "<li ")[1:]
+	if len(cards) != 2 {
+		t.Fatalf("%d cards, want 2", len(cards))
+	}
+	fine, failing := cards[0], cards[1]
+	for _, want := range []string{`class="card"`, "main", "fine", `<span class="skip">Working: </span>`, "<svg"} {
+		if !strings.Contains(fine, want) {
+			t.Errorf("working source's card lacks %q:\n%s", want, fine)
 		}
 	}
-	// Only Composer is mounted, and the status tables stay on /status.
-	for _, bad := range []string{`href="/setup/npm"`, "Moved tags", "never indexed"} {
-		if strings.Contains(body, bad) {
-			t.Errorf("body contains %q", bad)
+	for _, want := range []string{`class="card failing"`, "&lt;b&gt;bad&lt;/b&gt;", "never indexed", `<span class="skip">Failing: </span>`, "<svg"} {
+		if !strings.Contains(failing, want) {
+			t.Errorf("failing source's card lacks %q:\n%s", want, failing)
 		}
+	}
+	if strings.Contains(fine, "failing") {
+		t.Error("a working source is marked as failing")
+	}
+	if strings.Contains(body, "Ecosystems:") {
+		t.Error("the status page still opens with the bare list of ecosystem names")
 	}
 }
 
 func TestStatusTablesAreNamedAndHaveColumnHeaders(t *testing.T) {
 	body := serve(t, newWeb(nil), "/status", reader()).Body.String()
 	tables := regexp.MustCompile(`<table[^>]*>`).FindAllString(body, -1)
-	if len(tables) < 3 {
-		t.Fatalf("%d tables, want the sources, moved tags and conflicts tables", len(tables))
+	if len(tables) < 2 {
+		t.Fatalf("%d tables, want the moved tags and conflicts tables", len(tables))
 	}
 	for _, tag := range tables {
 		m := regexp.MustCompile(`aria-labelledby="([^"]+)"`).FindStringSubmatch(tag)

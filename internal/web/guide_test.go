@@ -33,6 +33,7 @@ func TestSetupRendersStepsWithHost(t *testing.T) {
 	for _, want := range []string{
 		"<h1>Set up Composer</h1>", `<ol class="steps" role="list">`, "https://pkgs.tail.ts.net/composer", "<pre data-copy><code>",
 		"composer.json", `<a href="/setup" aria-current="page">`,
+		`<p class="lede">Install and publish private PHP packages with Composer, without an auth.json.</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
@@ -43,6 +44,13 @@ func TestSetupRendersStepsWithHost(t *testing.T) {
 	}
 	if n := strings.Count(body, "<h1"); n != 1 {
 		t.Errorf("%d h1 elements", n)
+	}
+	// A breadcrumb with one level says nothing the navigation doesn't, and
+	// the old opening line described the mechanism, not the reader's gain.
+	for _, bad := range []string{`class="crumbs"`, "No password or token is needed"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("body contains %q", bad)
+		}
 	}
 }
 
@@ -110,12 +118,29 @@ func TestSetupExplainsErrors(t *testing.T) {
 	}
 }
 
-func TestSetupIndexLinksMountedGuides(t *testing.T) {
+func TestSetupIndexIsCards(t *testing.T) {
 	body := serve(t, setupWeb(), "/setup", reader()).Body.String()
-	for _, want := range []string{"<h1>Setup</h1>", `href="/setup/composer"`, `href="/setup/npm"`, "npm and pnpm"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q", want)
+	if !strings.Contains(body, "<h1>Setup</h1>") || !strings.Contains(body, `<ul class="cards guides">`) {
+		t.Fatalf("no card list:\n%s", body)
+	}
+	_, rest, _ := strings.Cut(body, `<ul class="cards guides">`)
+	list, _, _ := strings.Cut(rest, "</ul>")
+	cards := strings.Split(list, "<li ")[1:]
+	if len(cards) != 2 {
+		t.Fatalf("%d cards, want one per mounted ecosystem", len(cards))
+	}
+	for i, want := range [][]string{
+		{`href="/setup/composer"`, `<svg class="logo"`, "Composer", "PHP", "Install and publish private PHP packages with Composer, without an auth.json."},
+		{`href="/setup/npm"`, `<svg class="logo"`, "npm and pnpm", "JavaScript", "Install and publish private npm packages"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(cards[i], w) {
+				t.Errorf("card %d lacks %q:\n%.300s", i, w, cards[i])
+			}
 		}
+	}
+	if n := strings.Count(list, "<a "); n != 2 {
+		t.Errorf("%d links in the cards, want one each", n)
 	}
 }
 

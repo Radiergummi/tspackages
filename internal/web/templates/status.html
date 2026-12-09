@@ -1,12 +1,13 @@
 {{define "content"}}<div class="status">
 <h1>Status</h1>
-<p class="lede">Ecosystems:{{range .Data.Ecosystems}} {{.}}{{else}} none{{end}}</p>
 
 <h2 id="t-sources">Sources</h2>
-{{if .Data.Health}}<table aria-labelledby="t-sources">
-<tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Detail</th></tr>
-{{range .Data.Health}}<tr><td>{{.Name}}</td>{{if .OK}}<td>ok</td>{{else}}<td class="bad">not ok</td>{{end}}<td>{{.Detail}}</td></tr>
-{{end}}</table>{{else}}<p class="muted">No sources.</p>{{end}}
+{{if .Data.Health}}<ul class="cards" aria-labelledby="t-sources">
+{{range .Data.Health}}<li class="card{{if not .OK}} failing{{end}}">
+<p class="card-title">{{if .OK}}{{template "icon" "circle-check"}}<span class="skip">Working: </span>{{else}}{{template "icon" "triangle-alert"}}<span class="skip">Failing: </span>{{end}}<span>{{.Name}}</span></p>
+<p class="card-text">{{if .Ecosystem}}{{.Ecosystem}}: {{end}}{{.Detail}}</p>
+</li>
+{{end}}</ul>{{else}}<p class="muted">No sources.</p>{{end}}
 
 <h2 id="t-moved">Moved tags</h2>
 {{if .Data.Moved}}<p>These tags changed upstream after first being seen. The pinned commit is still served.</p>

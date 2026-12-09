@@ -19,6 +19,8 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 		Match:     Match,
 		Client:    "Composer",
 		Noun:      "package",
+		Language:  "PHP",
+		Summary:   "Install and publish private PHP packages with Composer, without an auth.json.",
 		Guide: []web.Step{
 			{
 				Title: "Point Composer at this registry",

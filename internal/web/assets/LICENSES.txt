@@ -10,9 +10,15 @@ Atkinson Hyperlegible Mono (SIL Open Font License 1.1, fonts/OFL-mono.txt)
   from https://unpkg.com/@fontsource-variable/atkinson-hyperlegible-mono@5.3.1/files/atkinson-hyperlegible-mono-latin-wght-normal.woff2
   sha256 2706b1ee4f452e744ea91f7e4908cbde9c5d35521bf5ffffc71a382a2de89613
 
+Ecosystem logos (simple-icons 13.21.0, CC0-1.0), in templates/icons.html:
+  php (for Composer), python (for PyPI), go, npm, apachemaven
+  from https://unpkg.com/simple-icons@13.21.0/icons/<name>.svg
+  The logos are trademarks of their owners and stand for the ecosystem a
+  setup guide is about.
+
 Lucide icons (lucide-static 0.469.0), in templates/icons.html:
   search, copy, check, triangle-alert, user-round, book-open, tag, package,
-  network, history, circle-dot
+  network, history, circle-dot, circle-check
 
 ISC License
 

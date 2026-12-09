@@ -47,4 +47,9 @@ func TestGuideSteps(t *testing.T) {
 	if sec.Client == "" || sec.Noun == "" {
 		t.Error("the section lacks its client or noun")
 	}
+	// The guide index shows the language and one sentence on what the
+	// guide gets you.
+	if sec.Language != "PHP" || !strings.Contains(sec.Summary, "Composer") || !strings.HasSuffix(sec.Summary, ".") {
+		t.Errorf("language %q, summary %q", sec.Language, sec.Summary)
+	}
 }

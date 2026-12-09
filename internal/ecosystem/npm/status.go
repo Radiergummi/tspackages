@@ -18,6 +18,8 @@ func StatusSection(changed func() []ChangedTarball) web.Section {
 		Match:     Match,
 		Client:    "npm and pnpm",
 		Noun:      "package",
+		Language:  "JavaScript",
+		Summary:   "Install and publish private npm packages with npm and pnpm, without a registry login.",
 		Guide: []web.Step{
 			{
 				Title: "Point npm or pnpm at this registry",

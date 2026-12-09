@@ -1,5 +1,5 @@
 {{define "content"}}<h1>Your access</h1>
-<p class="lede">The registry knows this device by its tailnet identity, and the tailnet policy decides what it may read and publish.</p>
+<p class="lede">A client that gets a 403 asked for a name that nothing below covers. Whoever manages the tailnet policy can add a rule for it.</p>
 <dl class="facts-list">
 {{if .Caller.Login}}<dt>Login</dt><dd>{{.Caller.Login}}</dd>
 {{end}}{{if .Caller.Tags}}<dt>Tags</dt><dd>{{range $i, $t := .Caller.Tags}}{{if $i}}, {{end}}{{$t}}{{end}}</dd>

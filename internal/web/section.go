@@ -43,6 +43,8 @@ type Section struct {
 	Title     string        // "Composer", "PyPI"
 	Client    string        // the clients its guide is for: "Composer", "pip and uv"
 	Noun      string        // what it serves, singular: "package", "module"
+	Language  string        // the language its packages are for: "PHP"
+	Summary   string        // one sentence on what its setup guide gets the reader
 	Match     authz.Matcher // matches the ecosystem's package names against capability rules
 	Guide     []Step        // the setup guide, in order
 	// Catalog lists what the ecosystem's git and storage sources serve; nil:
@@ -132,4 +134,19 @@ func (c Cell) html() template.HTML {
 		}
 	}
 	return template.HTML(strings.Join(parts, "<br>")) //nolint:gosec // every line is escaped above
+}
+
+// mounted returns the sections whose ecosystem is mounted, in display order.
+func (w *Web) mounted() []Section {
+	names := map[string]bool{}
+	for _, e := range w.eco {
+		names[e.Name()] = true
+	}
+	var out []Section
+	for _, s := range w.sections {
+		if names[s.Ecosystem] {
+			out = append(out, s)
+		}
+	}
+	return out
 }

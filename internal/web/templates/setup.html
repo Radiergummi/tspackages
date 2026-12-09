@@ -1,7 +1,6 @@
-{{define "content"}}<p class="crumbs"><a href="/setup">Setup</a></p>
-<h1>Set up {{.Data.Client}}</h1>
-<p class="lede">For {{.Host}}. No password or token is needed: the registry knows this device by its tailnet identity.</p>
-<ol class="steps" role="list">
+{{define "content"}}<h1>Set up {{.Data.Client}}</h1>
+{{if .Data.Summary}}<p class="lede">{{.Data.Summary}}</p>
+{{end}}<ol class="steps" role="list">
 {{range .Data.Steps}}<li>
 <h2>{{.Title}}</h2>
 {{if .Intro}}<p>{{.Intro}}</p>
