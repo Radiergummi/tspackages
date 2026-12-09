@@ -1,0 +1,33 @@
+{{define "content"}}<div class="status">
+<h1>Status</h1>
+<p class="lede">Ecosystems:{{range .Data.Ecosystems}} {{.}}{{else}} none{{end}}</p>
+
+<h2>Sources</h2>
+{{if .Data.Health}}<table>
+<tr><th>Source</th><th>Status</th><th>Detail</th></tr>
+{{range .Data.Health}}<tr><td>{{.Name}}</td>{{if .OK}}<td>ok</td>{{else}}<td class="bad">not ok</td>{{end}}<td>{{.Detail}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No sources.</p>{{end}}
+
+<h2>Moved tags</h2>
+{{if .Data.Moved}}<p>These tags changed upstream after first being seen. The pinned commit is still served.</p>
+<table>
+<tr><th>Source</th><th>Remote</th><th>Tag</th><th>Pinned</th><th>Seen</th></tr>
+{{range .Data.Moved}}<tr><td>{{.Source}}</td><td>{{.Remote}}</td><td>{{.Tag}}</td><td><code>{{.Pinned}}</code></td><td><code>{{.Seen}}</code></td></tr>
+{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}
+
+{{range .Data.Shared}}{{template "table" .}}{{end}}
+{{range .Data.Sections}}
+<h2>{{.Title}}</h2>
+{{range .Snippets}}<p>{{.Intro}}</p>
+{{if .Code}}<pre>{{.Code}}</pre>
+{{end}}{{end}}{{range .Tables}}{{template "table" .}}{{end}}
+{{end}}
+</div>
+{{end}}
+{{define "table"}}<h{{.Level}}>{{.Title}}</h{{.Level}}>
+{{if .Rows}}{{if .Intro}}<p>{{.Intro}}</p>
+{{end}}<table>
+<tr>{{range .Columns}}<th>{{.}}</th>{{end}}</tr>
+{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>
+{{end}}</table>{{else}}<p class="muted">{{.Empty}}</p>{{end}}
+{{end}}

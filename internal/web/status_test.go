@@ -68,6 +68,7 @@ func movedPkg(m pins.MovedTag) string {
 func newWeb(ready func(context.Context) error) *web.Web {
 	return web.New(web.Options{
 		Hostname:   "fallback",
+		Capability: "example.com/cap/tspackages",
 		Ecosystems: []ecosystem.Ecosystem{fakeEco{}},
 		Sources:    []web.StatusSource{fakeSource{{Name: "main", Ecosystem: "composer", OK: true, Detail: "fine"}, {Name: "<b>bad</b>", Ecosystem: "composer", OK: false, Detail: "never indexed"}}},
 		Moved: func() []pins.MovedTag {

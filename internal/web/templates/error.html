@@ -1,0 +1,5 @@
+{{define "content"}}<h1>{{.Data.Heading}}</h1>
+{{if .Data.Capability}}<p class="lede">This device is on the tailnet, but the tailnet policy grants it nothing here. A grant has to give it the capability <code>{{.Data.Capability}}</code> with at least one read or write rule.</p>
+{{else if eq .Status 404}}<p class="lede">Nothing is served under this address, or this device may not read it.</p>
+<p><a href="/">All packages</a></p>
+{{end}}{{end}}

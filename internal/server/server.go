@@ -175,7 +175,7 @@ func Build(ctx context.Context, cfg *config.Config, who identity.Whoiser, log *s
 	}
 	metrics.SetRejected(limiter.Rejected)
 	web.New(web.Options{
-		Hostname: cfg.Tailscale.Hostname, Ecosystems: ecos, Sources: status,
+		Hostname: cfg.Tailscale.Hostname, Capability: cfg.Tailscale.Capability, Ecosystems: ecos, Sources: status,
 		Moved: pinStore.Moved, Sections: sections, Ready: stores.ready,
 	}).Mount(mux)
 
