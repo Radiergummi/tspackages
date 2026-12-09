@@ -34,7 +34,7 @@ func buildNPM(sh *shared, e config.Ecosystem) (built, error) {
 			regs = append(regs, src)
 		}
 	}
-	return built{
+	b := built{
 		eco:    npm.New(sources, maxUpload, sh.uploadDir, sh.log),
 		status: status,
 		section: npm.StatusSection(func() []npm.ChangedTarball {
@@ -44,5 +44,7 @@ func buildNPM(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return out
 		}),
-	}, nil
+	}
+	b.section.Catalog = npm.NewCatalog(sources)
+	return b, nil
 }

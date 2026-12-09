@@ -16,6 +16,7 @@ func StatusSection(changed func() []ChangedTarball) web.Section {
 		Ecosystem: "npm",
 		Title:     "npm",
 		Match:     Match,
+		Use:       Use,
 		Client:    "npm and pnpm",
 		Noun:      "package",
 		Language:  "JavaScript",
