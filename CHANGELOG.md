@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
 
 - An npm registry at `/npm/` for npm 11 and pnpm 12: packuments (full and
@@ -241,7 +243,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Radiergummi/tspackages/compare/v0.1.0...v0.2.0
