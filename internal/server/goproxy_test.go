@@ -97,7 +97,7 @@ func TestBuildWiresGo(t *testing.T) {
 	if w := do(h, "GET", "/go/sumdb/sum.golang.org/supported", nil); w.Code != http.StatusOK {
 		t.Fatalf("GET supported = %d %s", w.Code, w.Body)
 	}
-	w := do(h, "GET", "/", nil)
+	w := do(h, "GET", "/status", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "go env -w GOPROXY=https://example.com/go") {
 		t.Fatalf("status page lacks the Go snippet: %d %s", w.Code, w.Body)
 	}
@@ -229,7 +229,7 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/", nil).Body.String()
+		body := do(h, "GET", "/status", nil).Body.String()
 		for _, want := range []string{
 			"go env -w GOPROXY=https://example.com/go\ngo env -w GONOSUMDB=github.com/acme,github.com/Acme/SDK\ngo env -u GOPRIVATE GONOPROXY",
 			"No <code>,direct</code>: a 404 for a private module would fall through to VCS.",
@@ -253,7 +253,7 @@ func TestGONOSUMDBSnippet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body := do(h, "GET", "/", nil).Body.String()
+		body := do(h, "GET", "/status", nil).Body.String()
 		if !strings.Contains(body, "go env -w GOPROXY=https://example.com/go\ngo env -u GOPRIVATE GONOPROXY") {
 			t.Errorf("status page lacks the snippet without GONOSUMDB:\n%s", body)
 		}
@@ -286,7 +286,7 @@ func TestGoStatusFiltersByReadRules(t *testing.T) {
 	startLoops(t, start)
 	page := func(addr string) func() *httptest.ResponseRecorder {
 		return func() *httptest.ResponseRecorder {
-			r := httptest.NewRequest("GET", "/", nil)
+			r := httptest.NewRequest("GET", "/status", nil)
 			r.RemoteAddr = addr
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)

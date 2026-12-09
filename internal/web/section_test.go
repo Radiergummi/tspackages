@@ -43,14 +43,14 @@ func TestSectionRowsFilteredByAnyPackage(t *testing.T) {
 		}
 	}
 	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{goSection(rows)}})
-	body := serve(t, w, "/", goReader("go:github.com/acme/*")).Body.String()
+	body := serve(t, w, "/status", goReader("go:github.com/acme/*")).Body.String()
 	if !strings.Contains(body, "multi-row") {
 		t.Error("row with a readable package hidden")
 	}
 	if strings.Contains(body, "no-packages-row") {
 		t.Error("row without packages shown")
 	}
-	body = serve(t, w, "/", goReader("go:github.com/x/*")).Body.String()
+	body = serve(t, w, "/status", goReader("go:github.com/x/*")).Body.String()
 	if strings.Contains(body, "multi-row") || strings.Contains(body, "no-packages-row") {
 		t.Error("row shown to a caller who may not read any of its packages")
 	}
@@ -63,10 +63,10 @@ func TestScopedHealthUsesItsEcosystemMatcher(t *testing.T) {
 	src := fakeSource{{Name: "go-remote", Ecosystem: "go", Scoped: true, OK: true, Packages: []string{"github.com/acme/x"}}}
 	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}},
 		Sources: []web.StatusSource{src}, Sections: []web.Section{goSection(nil)}})
-	if body := serve(t, w, "/", goReader("go:github.com/acme/*")).Body.String(); !strings.Contains(body, "go-remote") {
+	if body := serve(t, w, "/status", goReader("go:github.com/acme/*")).Body.String(); !strings.Contains(body, "go-remote") {
 		t.Error("row hidden from a go reader of the package")
 	}
-	if body := serve(t, w, "/", goReader("composer:*")).Body.String(); strings.Contains(body, "go-remote") {
+	if body := serve(t, w, "/status", goReader("composer:*")).Body.String(); strings.Contains(body, "go-remote") {
 		t.Error("go row shown to a composer-only reader")
 	}
 }
@@ -75,8 +75,8 @@ func TestTableLevels(t *testing.T) {
 	sec := goSection(nil)
 	sec.Tables = append(sec.Tables, web.Table{Title: "Shared", Level: 2, Empty: "None.", Columns: []string{"X"}})
 	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{goEco{}}, Sections: []web.Section{sec}})
-	body := serve(t, w, "/", goReader("*")).Body.String()
-	shared, heading, things := strings.Index(body, "<h2>Shared</h2>"), strings.Index(body, "<h2>Go</h2>"), strings.Index(body, "<h3>Things</h3>")
+	body := serve(t, w, "/status", goReader("*")).Body.String()
+	shared, heading, things := strings.Index(body, `<h2 id="t-go-1">Shared</h2>`), strings.Index(body, "<h2>Go</h2>"), strings.Index(body, `<h3 id="t-go-0">Things</h3>`)
 	if shared < 0 || heading < 0 || things < 0 || shared >= heading || heading >= things {
 		t.Fatalf("shared %d, heading %d, things %d\n%s", shared, heading, things, body)
 	}
@@ -84,7 +84,7 @@ func TestTableLevels(t *testing.T) {
 
 func TestSectionHiddenWhenEcosystemNotMounted(t *testing.T) {
 	w := web.New(web.Options{Hostname: "h", Ecosystems: []ecosystem.Ecosystem{fakeEco{}}, Sections: []web.Section{goSection(nil)}})
-	if body := serve(t, w, "/", goReader("*")).Body.String(); strings.Contains(body, "Go</h2>") || strings.Contains(body, "Things") {
+	if body := serve(t, w, "/status", goReader("*")).Body.String(); strings.Contains(body, "Go</h2>") || strings.Contains(body, "Things") {
 		t.Error("section of an unmounted ecosystem rendered")
 	}
 }

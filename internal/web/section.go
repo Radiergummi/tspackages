@@ -2,6 +2,7 @@ package web
 
 import (
 	"html/template"
+	"strconv"
 	"strings"
 
 	"github.com/radiergummi/tspackages/internal/authz"
@@ -71,6 +72,7 @@ type (
 		Code  string
 	}
 	tableView struct {
+		ID      string // of the heading that names the table
 		Level   int
 		Title   string
 		Intro   string
@@ -96,16 +98,18 @@ func (s Section) view(c identity.Caller, host string) sectionView {
 	for _, sn := range s.Snippets {
 		v.Snippets = append(v.Snippets, snippetView{Intro: sn.Intro, Code: strings.ReplaceAll(sn.Code, "{{host}}", host)})
 	}
-	for _, t := range s.Tables {
+	for i, t := range s.Tables {
 		if t.Level == 3 {
-			v.Tables = append(v.Tables, s.tableView(c, t))
+			v.Tables = append(v.Tables, s.tableView(c, i))
 		}
 	}
 	return v
 }
 
-func (s Section) tableView(c identity.Caller, t Table) tableView {
-	v := tableView{Level: t.Level, Title: t.Title, Intro: t.Intro, Empty: t.Empty, Columns: t.Columns}
+// tableView is the section's i-th table as the caller may see it.
+func (s Section) tableView(c identity.Caller, i int) tableView {
+	t := s.Tables[i]
+	v := tableView{ID: "t-" + s.Ecosystem + "-" + strconv.Itoa(i), Level: t.Level, Title: t.Title, Intro: t.Intro, Empty: t.Empty, Columns: t.Columns}
 	if t.Rows == nil {
 		return v
 	}

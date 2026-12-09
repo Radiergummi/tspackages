@@ -399,7 +399,7 @@ var gonosumdbLine = regexp.MustCompile(`go env -w GONOSUMDB=([^\s<]+)`)
 // noSumDB returns the GONOSUMDB value the status page's snippet sets.
 func (r *goRegistry) noSumDB() string {
 	r.t.Helper()
-	_, page := r.get("/")
+	_, page := r.get("/status")
 	m := gonosumdbLine.FindStringSubmatch(page)
 	if m == nil {
 		r.t.Fatalf("status page has no GONOSUMDB line:\n%s", page)

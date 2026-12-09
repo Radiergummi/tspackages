@@ -63,7 +63,7 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.page(w.status))
+	mux.HandleFunc("GET /{$}", w.page(w.home))
 	mux.HandleFunc("GET /status", w.page(w.status))
 	mux.HandleFunc("GET /assets/{file}", w.requireCaller(w.asset))
 	mux.HandleFunc("GET /healthz", w.requireCaller(func(rw http.ResponseWriter, _ *http.Request) {
@@ -144,9 +144,9 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Ca
 		if mounted[s.Ecosystem] {
 			shown[s.Ecosystem] = s
 			d.Sections = append(d.Sections, s.view(caller, host))
-			for _, t := range s.Tables {
+			for i, t := range s.Tables {
 				if t.Level == 2 {
-					d.Shared = append(d.Shared, s.tableView(caller, t))
+					d.Shared = append(d.Shared, s.tableView(caller, i))
 				}
 			}
 		}

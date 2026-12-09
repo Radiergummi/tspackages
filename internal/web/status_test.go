@@ -37,7 +37,7 @@ func serve(t *testing.T, w *web.Web, path string, c *identity.Caller) *httptest.
 
 func serveHost(t *testing.T, w *web.Web, host string, c *identity.Caller, path ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	p := "/"
+	p := "/status"
 	if len(path) > 0 {
 		p = path[0]
 	}
@@ -82,7 +82,7 @@ func newWeb(ready func(context.Context) error) *web.Web {
 }
 
 func TestStatusShowsMovedTag(t *testing.T) {
-	rec := serve(t, newWeb(nil), "/", reader())
+	rec := serve(t, newWeb(nil), "/status", reader())
 	if rec.Code != 200 {
 		t.Fatalf("code %d", rec.Code)
 	}
@@ -102,14 +102,14 @@ func TestStatusShowsMovedTag(t *testing.T) {
 }
 
 func TestStatusForbiddenWithoutRules(t *testing.T) {
-	if rec := serve(t, newWeb(nil), "/", &identity.Caller{Login: "a@b"}); rec.Code != 403 {
+	if rec := serve(t, newWeb(nil), "/status", &identity.Caller{Login: "a@b"}); rec.Code != 403 {
 		t.Fatalf("no rules: %d", rec.Code)
 	}
-	if rec := serve(t, newWeb(nil), "/", nil); rec.Code != 403 {
+	if rec := serve(t, newWeb(nil), "/status", nil); rec.Code != 403 {
 		t.Fatalf("no caller: %d", rec.Code)
 	}
 	empty := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{}, {Read: []string{}}}}
-	for _, p := range []string{"/", "/readyz", "/metrics"} {
+	for _, p := range []string{"/", "/status", "/readyz", "/metrics"} {
 		if rec := serve(t, newWeb(nil), p, empty); rec.Code != 403 {
 			t.Fatalf("%s with empty rules: %d", p, rec.Code)
 		}
@@ -146,7 +146,7 @@ func TestStatusFiltersScopedHealthRows(t *testing.T) {
 		{Name: "git https://h/unknown.git", Ecosystem: "composer", Scoped: true, OK: false, Detail: "never indexed"},
 	}}, Sections: []web.Section{composer.StatusSection(nil, nil, nil)}})
 	c := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: []string{"composer:a/*"}}}}
-	body := serve(t, w, "/", c).Body.String()
+	body := serve(t, w, "/status", c).Body.String()
 	for _, want := range []string{"store", "h/a.git"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
@@ -214,7 +214,7 @@ func TestStatusFiltersByReadRules(t *testing.T) {
 	}
 	w := newW(movedPkg)
 	c := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: []string{"composer:a/*"}}}}
-	body := serve(t, w, "/", c).Body.String()
+	body := serve(t, w, "/status", c).Body.String()
 	for _, want := range []string{"v-a", "a/x"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
@@ -226,7 +226,7 @@ func TestStatusFiltersByReadRules(t *testing.T) {
 		}
 	}
 	// No movedPackage mapping: moved tags are hidden (fail closed).
-	if body := serve(t, newW(nil), "/", c).Body.String(); strings.Contains(body, "v-a") {
+	if body := serve(t, newW(nil), "/status", c).Body.String(); strings.Contains(body, "v-a") {
 		t.Error("moved tag shown without package mapping")
 	}
 }
@@ -264,7 +264,7 @@ func TestStatusShowsChangedDistsByReadRules(t *testing.T) {
 		}, nil)},
 	})
 	c := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: []string{"composer:a/*"}}}}
-	body := serve(t, w, "/", c).Body.String()
+	body := serve(t, w, "/status", c).Body.String()
 	for _, want := range []string{"Changed archives", "packagist", "a/x", "1.0.0&lt;i&gt;", "ref-a", "p-a", "s-a"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
@@ -295,7 +295,7 @@ func TestStatusShowsPyPIByReadRules(t *testing.T) {
 		})},
 	})
 	c := &identity.Caller{Login: "a@b", Rules: []authz.Rule{{Read: []string{"pypi:acme-*"}}}}
-	body := serve(t, w, "/", c).Body.String()
+	body := serve(t, w, "/status", c).Body.String()
 	for _, want := range []string{"PyPI", "index-url = https://pkgs.tail.ts.net/pypi/simple/", "acme-core", "changed without a version bump", "api@&lt;2&gt;", "acme-dyn", "version is dynamic"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
