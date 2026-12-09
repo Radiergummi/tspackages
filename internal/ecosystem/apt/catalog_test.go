@@ -1,0 +1,178 @@
+package apt
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/radiergummi/tspackages/internal/resolve"
+	"github.com/radiergummi/tspackages/internal/testutil"
+	"github.com/radiergummi/tspackages/internal/web"
+)
+
+// uploadControl uploads a .deb built from the control text to stable/main.
+func (e *stEnv) uploadControl(t *testing.T, ctl string) {
+	t.Helper()
+	if _, _, err := e.uploadBytes("stable", "main", testutil.Deb(t, ctl, testutil.DebOptions{})); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func toolControl(version, arch string) string {
+	return "Package: acme-tool\nVersion: " + version + "\nArchitecture: " + arch + "\nMaintainer: A <a@example.com>\n" +
+		"Depends: libc6 (>= 2.34), acme-lib | acme-lib-compat (>= 2)\nPre-Depends: acme-init\nRecommends: acme-extra\n" +
+		"Suggests: acme-docs\nHomepage: https://example.com/tool\n" +
+		"Description: Acme tool " + version + "\n Does acme things.\n .\n At length.\n"
+}
+
+func summaryOf(t *testing.T, cat web.Catalog, name string) web.Summary {
+	t.Helper()
+	pkgs, err := cat.Packages(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pkgs {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("no %s among %d summaries", name, len(pkgs))
+	return web.Summary{}
+}
+
+func TestCatalogPackage(t *testing.T) {
+	ctx := context.Background()
+	e := newStEnv(t, fsDriver(t))
+	before := time.Now().Add(-time.Second)
+	e.uploadControl(t, toolControl("1.0", "amd64"))
+	e.uploadControl(t, toolControl("1.0", "arm64"))
+	e.uploadControl(t, toolControl("1.1~rc1", "amd64"))
+	e.uploadControl(t, toolControl("1:0.5", "all"))
+	e.uploadControl(t, "Package: acme-lib\nVersion: 2.0\nArchitecture: all\nMaintainer: A <a@example.com>\nDescription: Acme lib\n")
+	cat := NewCatalog([]Source{e.src})
+
+	s := summaryOf(t, cat, "acme-tool")
+	// The epoch outranks every version without one.
+	if s.Latest != "1:0.5" || s.Description != "Acme tool 1:0.5" || s.Source != "hosted" || s.SourceType != "storage" || s.Updated.Before(before) {
+		t.Errorf("summary = %+v", s)
+	}
+	if want := []string{"acme-init", "acme-lib", "acme-lib-compat", "libc6"}; !slices.Equal(s.Requires, want) {
+		t.Errorf("requires %v, want %v: what installing it pulls in", s.Requires, want)
+	}
+	if s := summaryOf(t, cat, "acme-lib"); s.Latest != "2.0" || s.Description != "Acme lib" {
+		t.Errorf("acme-lib summary = %+v", s)
+	}
+
+	p, err := cat.Package(ctx, "acme-tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var versions []string
+	for _, v := range p.Versions {
+		versions = append(versions, v.Version)
+		if v.Pre != (v.Version == "1.1~rc1") || v.Time.Before(before) {
+			t.Errorf("version ref %+v", v)
+		}
+	}
+	if want := []string{"1:0.5", "1.1~rc1", "1.0"}; !slices.Equal(versions, want) {
+		t.Errorf("versions %v, want %v", versions, want)
+	}
+
+	v, err := cat.Version(ctx, "acme-tool", "1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Name != "acme-tool" || v.Version != "1.0" || v.Description != "Acme tool 1.0" || v.Homepage != "https://example.com/tool" || v.Time.Before(before) {
+		t.Errorf("version = %+v", v)
+	}
+	wantDeps := []web.Dependency{
+		{Name: "libc6", Constraint: ">= 2.34"},
+		{Name: "acme-lib", Kind: "alternative"},
+		{Name: "acme-lib-compat", Constraint: ">= 2", Kind: "alternative"},
+		{Name: "acme-init", Kind: "pre-depends"},
+		{Name: "acme-extra", Kind: "recommends"},
+		{Name: "acme-docs", Kind: "suggests"},
+	}
+	if !slices.Equal(v.Requires, wantDeps) {
+		t.Errorf("requires = %+v\nwant       %+v", v.Requires, wantDeps)
+	}
+	var files []string
+	for _, f := range v.Files {
+		files = append(files, f.Name)
+		if f.Size == 0 || len(f.Digests) != 1 || f.Digests[0].Label != "sha256" || len(f.Digests[0].Value) != 64 {
+			t.Errorf("file %+v", f)
+		}
+	}
+	if want := []string{"acme-tool_1.0_amd64.deb", "acme-tool_1.0_arm64.deb"}; !slices.Equal(files, want) {
+		t.Errorf("files %v, want %v", files, want)
+	}
+	if v.Origin.Uploader == nil || v.Origin.Uploader.Login != uploadCaller.Login {
+		t.Errorf("origin %+v", v.Origin)
+	}
+	if v, err := cat.Version(ctx, "acme-tool", "1:0.5"); err != nil || len(v.Files) != 1 || v.Files[0].Name != "acme-tool_0.5_all.deb" {
+		t.Errorf("epoch version = %+v, %v", v, err)
+	}
+
+	for _, miss := range [][2]string{{"acme-none", ""}, {"acme-tool", "9.9"}, {"acme-tool", "0.5"}, {"Acme-Tool", ""}, {"../x", ""}} {
+		var err error
+		if miss[1] == "" {
+			_, err = cat.Package(ctx, miss[0])
+		} else {
+			_, err = cat.Version(ctx, miss[0], miss[1])
+		}
+		if !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%v: err = %v, want ErrNotFound", miss, err)
+		}
+	}
+}
+
+// A new upload shows on the next refresh; each stored file is read once.
+func TestCatalogRefresh(t *testing.T) {
+	e := newStEnv(t, fsDriver(t))
+	e.uploadControl(t, toolControl("1.0", "all"))
+	cat := NewCatalog([]Source{e.src}).(*catalog)
+	if s := summaryOf(t, cat, "acme-tool"); s.Latest != "1.0" {
+		t.Fatalf("summary = %+v", s)
+	}
+	e.uploadControl(t, toolControl("1.1", "all"))
+	if s := summaryOf(t, cat, "acme-tool"); s.Latest != "1.1" {
+		t.Errorf("after an upload, summary = %+v", s)
+	}
+	if n := len(cat.files); n != 2 {
+		t.Errorf("%d files cached, want 2", n)
+	}
+}
+
+// A name in two storage sources is described by the first; its versions
+// aren't merged.
+func TestCatalogFirstSourceDescribes(t *testing.T) {
+	ctx := context.Background()
+	first, second := newStEnv(t, fsDriver(t)), newStEnv(t, fsDriver(t))
+	second.src = NewStorageSource("other", []string{"acme*"}, second.d, nil, second.src.rec, second.src.signer, second.src.log)
+	first.uploadControl(t, toolControl("1.0", "all"))
+	second.uploadControl(t, toolControl("2.0", "all"))
+	second.uploadControl(t, "Package: acme-only\nVersion: 1.0\nArchitecture: all\nMaintainer: A <a@example.com>\nDescription: d\n")
+	cat := NewCatalog([]Source{first.src, second.src})
+
+	pkgs, err := cat.Packages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range pkgs {
+		names = append(names, p.Name+"@"+p.Source)
+	}
+	slices.Sort(names)
+	if want := []string{"acme-only@other", "acme-tool@hosted"}; !slices.Equal(names, want) {
+		t.Errorf("packages %v, want %v", names, want)
+	}
+	p, err := cat.Package(ctx, "acme-tool")
+	if err != nil || len(p.Versions) != 1 || p.Versions[0].Version != "1.0" {
+		t.Errorf("package = %+v, %v", p, err)
+	}
+	if _, err := cat.Version(ctx, "acme-tool", "2.0"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("the second source's version: err = %v", err)
+	}
+}

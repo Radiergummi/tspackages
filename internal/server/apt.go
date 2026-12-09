@@ -69,7 +69,7 @@ func buildAPT(sh *shared, e config.Ecosystem) (built, error) {
 			regs = append(regs, src)
 		}
 	}
-	return built{
+	b := built{
 		eco:    apt.New(sources, signer, maxUpload, sh.uploadDir, sh.log),
 		status: status,
 		section: apt.StatusSection(storageNames, registryStanzas, signer, func() []apt.ChangedFile {
@@ -79,5 +79,7 @@ func buildAPT(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return out
 		}),
-	}, nil
+	}
+	b.section.Catalog = apt.NewCatalog(sources)
+	return b, nil
 }

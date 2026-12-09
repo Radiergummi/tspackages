@@ -520,6 +520,58 @@ func TestBuildServesCatalog(t *testing.T) {
 	}
 }
 
+// apt's storage sources are listed too: an uploaded .deb has a package and a
+// version page, and a package the caller may not read stays hidden.
+func TestBuildServesAPTCatalog(t *testing.T) {
+	priv, _ := testutil.PGPKey(t, "apt")
+	cfg := fsConfig(t)
+	cfg.Ecosystems["apt"] = config.Ecosystem{
+		SigningKey: priv,
+		Sources:    []config.Source{{Name: "hosted", Type: "storage", Claims: []string{"acme-*"}, Store: "main"}},
+	}
+	h, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["apt:acme-tool"],"write":["apt:acme-*"]}`), nil, quiet, Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool []byte
+	for _, name := range []string{"acme-tool", "acme-secret"} {
+		deb := testutil.Deb(t, "Package: "+name+"\nVersion: 1:1.0\nArchitecture: all\nMaintainer: A <a@example.com>\n"+
+			"Depends: libc6 (>= 2.34)\nDescription: The "+name+"\n More.\n", testutil.DebOptions{})
+		if name == "acme-tool" {
+			tool = deb
+		}
+		if w := do(h, "PUT", "/apt/hosted/stable/main/"+name+"_1.0_all.deb", bytes.NewReader(deb)); w.Code != http.StatusCreated {
+			t.Fatalf("PUT %s = %d %s", name, w.Code, w.Body)
+		}
+	}
+	startLoops(t, start)
+	home := eventually(t, "the package on the start page", func() *httptest.ResponseRecorder { return do(h, "GET", "/", nil) },
+		func(w *httptest.ResponseRecorder) bool {
+			return w.Code == http.StatusOK && strings.Contains(w.Body.String(), "acme-tool")
+		})
+	if !strings.Contains(home.Body.String(), `href="/packages/apt/acme-tool"`) || strings.Contains(home.Body.String(), "acme-secret") {
+		t.Errorf("start page:\n%s", home.Body)
+	}
+	pkg := do(h, "GET", "/packages/apt/acme-tool", nil)
+	if text := testutil.PageText(pkg.Body.String()); pkg.Code != http.StatusOK || !strings.Contains(text, "sudo apt install acme-tool=1:1.0") ||
+		!strings.Contains(text, "The acme-tool") {
+		t.Fatalf("package page = %d:\n%s", pkg.Code, text)
+	}
+	if w := do(h, "GET", "/packages/apt/acme-tool?tab=requires", nil); !strings.Contains(testutil.PageText(w.Body.String()), "libc6 >= 2.34") {
+		t.Errorf("requires tab = %d:\n%s", w.Code, testutil.PageText(w.Body.String()))
+	}
+	version := do(h, "GET", "/packages/apt/acme-tool?version=1:1.0", nil)
+	sum := sha256.Sum256(tool)
+	if version.Code != http.StatusOK || !strings.Contains(version.Body.String(), hex.EncodeToString(sum[:])) ||
+		!strings.Contains(version.Body.String(), "acme-tool_1.0_all.deb") {
+		t.Fatalf("version page = %d, or it lacks the file and its sha256:\n%s", version.Code, version.Body)
+	}
+	hidden, missing := do(h, "GET", "/packages/apt/acme-secret", nil), do(h, "GET", "/packages/apt/acme-nope", nil)
+	if hidden.Code != http.StatusNotFound || hidden.Body.String() != missing.Body.String() {
+		t.Errorf("unreadable package = %d, and its page differs from a missing one's", hidden.Code)
+	}
+}
+
 // tailnetConn reports a Tailscale address as its remote end, as a tsnet
 // connection to a tailnet host does.
 type tailnetConn struct{ net.Conn }

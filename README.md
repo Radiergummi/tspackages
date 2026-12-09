@@ -457,8 +457,8 @@ that has at least one rule:
   descriptions and keywords. Public packages from `registry` sources aren't
   listed.
 - A package's page shows how to add it, its readme, its versions, what it
-  requires and which packages here require it. Maven artifacts have no
-  readme. A package built from a repository the
+  requires and which packages here require it. Maven artifacts and apt
+  packages have no readme. A package built from a repository the
   [GitHub App](#app-installation-tokens) reads also shows that repository:
   last push, open issues and pull requests, contributors, topics, and
   release notes per version. A version's page shows its files with
