@@ -6,9 +6,10 @@
 {{end}}{{template "use" .Data.Use}}{{if .Data.Use}}<p class="hint">{{.Data.Client}} has to know this registry first. <a href="/setup/{{.Data.Ecosystem}}">Set up {{.Data.Client}}</a></p>
 {{end}}{{range .Data.Notices}}<p class="notice">{{template "icon" "triangle-alert"}}<span>{{.}}</span></p>
 {{end}}<ul class="sections" aria-label="Sections">
-{{range .Data.Tabs}}<li><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{template "icon" .Icon}}{{.Label}} <span class="count">{{.Count}}</span></a></li>
+{{range .Data.Tabs}}<li><a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{template "icon" .Icon}}{{.Label}}{{if ge .Count 0}} <span class="count">{{.Count}}</span>{{end}}</a></li>
 {{end}}</ul>
-{{if eq .Data.Tab "versions"}}{{if .Data.Versions}}<ul class="versions all">
+{{if eq .Data.Tab "readme"}}<article class="readme">{{.Data.Readme}}</article>
+{{else if eq .Data.Tab "versions"}}{{if .Data.Versions}}<ul class="versions all">
 {{template "versions" .Data.Versions}}</ul>
 {{template "pager" .Data.Pager}}{{else}}<p class="muted">No versions.</p>
 {{end}}{{else if eq .Data.Tab "requires"}}{{if .Data.Requires}}{{template "deps" .Data.Requires}}{{else}}<p class="muted">The latest version requires nothing.</p>

@@ -3,11 +3,14 @@ package goproxy
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -228,5 +231,91 @@ func TestCatalogNotReadyBeforeFirstPass(t *testing.T) {
 	pass(t, g)
 	if pkgs, err := cat.Packages(t.Context()); err != nil || len(pkgs) != 1 {
 		t.Errorf("after the first pass: %+v, %v", pkgs, err)
+	}
+}
+
+func goReadmes(t *testing.T, cat web.Catalog) web.Readmes {
+	t.Helper()
+	rs, ok := cat.(web.Readmes)
+	if !ok {
+		t.Fatal("the catalog has no readmes")
+	}
+	return rs
+}
+
+func TestReadmeAtThePinnedCommit(t *testing.T) {
+	ctx := context.Background()
+	e := newGitEnv(t)
+	tools := modP + "/tools"
+	e.commit(map[string]string{
+		"go.mod": gomodOf(modP), "a.go": "package m\n", "README.md": "# Root one", "docs/a.png": "png-one",
+		"tools/go.mod": gomodOf(tools), "tools/t.go": "package tools\n", "tools/README.md": "# Tools", "tools/shot.png": "png-tools",
+	})
+	e.tag("v1.0.0", "tools/v0.1.0")
+	e.commit(map[string]string{"README.md": "# Root two", "b.go": "package m\n"})
+	e.tag("v1.1.0")
+	e.commit(map[string]string{"README.md": "# Unreleased"})
+	g := e.source([]Module{{Path: modP}, {Path: tools, Dir: "tools"}})
+	pass(t, g)
+	rs := goReadmes(t, NewCatalog([]*GitSource{g}))
+
+	for _, c := range []struct{ name, version, file, body string }{
+		{modP, "v1.0.0", "README.md", "# Root one"},
+		{modP, "v1.1.0", "README.md", "# Root two"},
+		{tools, "v0.1.0", "README.md", "# Tools"},
+	} {
+		r, err := rs.Readme(ctx, c.name, c.version)
+		if err != nil || r.Name != c.file || string(r.Body) != c.body {
+			t.Errorf("%s@%s: %q %q, %v", c.name, c.version, r.Name, r.Body, err)
+		}
+	}
+	for _, c := range []struct{ name, version, path, body string }{
+		{modP, "v1.0.0", "docs/a.png", "png-one"},
+		{tools, "v0.1.0", "shot.png", "png-tools"},
+	} {
+		rc, size, err := rs.ReadmeFile(ctx, c.name, c.version, c.path)
+		if err != nil {
+			t.Fatalf("%s %s: %v", c.name, c.path, err)
+		}
+		body, _ := io.ReadAll(rc)
+		rc.Close()
+		if string(body) != c.body || size != int64(len(body)) {
+			t.Errorf("%s %s: %q, size %d", c.name, c.path, body, size)
+		}
+	}
+	// A module in a directory sees only that directory.
+	for _, p := range []string{"../README.md", "../docs/a.png", "missing.png", "go.mod/../../a.go"} {
+		if _, _, err := rs.ReadmeFile(ctx, tools, "v0.1.0", p); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%q: %v, want not found", p, err)
+		}
+	}
+	for _, c := range []struct{ name, version string }{{modP, "v9.9.9"}, {"git.test/other/m", "v1.0.0"}} {
+		if _, err := rs.Readme(ctx, c.name, c.version); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%s@%s: %v, want not found", c.name, c.version, err)
+		}
+		if _, _, err := rs.ReadmeFile(ctx, c.name, c.version, "docs/a.png"); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%s@%s file: %v, want not found", c.name, c.version, err)
+		}
+	}
+}
+
+func TestReadmeNoneAndMirrorLost(t *testing.T) {
+	ctx := context.Background()
+	e := newGitEnv(t)
+	e.commit(map[string]string{"go.mod": gomodOf(modP), "a.go": "package m\n"})
+	e.tag("v1.0.0")
+	g := e.source(rootMod())
+	pass(t, g)
+	rs := goReadmes(t, NewCatalog([]*GitSource{g}))
+	if _, err := rs.Readme(ctx, modP, "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a module without a readme: %v", err)
+	}
+	// The version stays served when the mirror is gone. Its readme can't be
+	// read then, which is not the same as having none: the mirror comes back.
+	if err := os.RemoveAll(g.mirrors[e.remote].Dir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rs.Readme(ctx, modP, "v1.0.0"); !errors.Is(err, readme.ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a lost mirror: %v, want unavailable", err)
 	}
 }

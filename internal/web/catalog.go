@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/radiergummi/tspackages/internal/records"
@@ -80,4 +81,21 @@ type Catalog interface {
 	Packages(ctx context.Context) ([]Summary, error)
 	Package(ctx context.Context, name string) (Package, error)
 	Version(ctx context.Context, name, version string) (Version, error)
+}
+
+// Readme is a version's readme as found. Name is the file's base name: its
+// extension decides whether the body is rendered as Markdown.
+type Readme struct {
+	Name string
+	Body []byte
+}
+
+// Readmes is implemented by a Catalog that can read a version's readme and
+// the files beside it. Both wrap resolve.ErrNotFound when there is none.
+// path is relative to the readme's directory, slash-separated, cleaned and
+// never starts with "..": an implementation must still confine it to the
+// package's own directory.
+type Readmes interface {
+	Readme(ctx context.Context, name, version string) (Readme, error)
+	ReadmeFile(ctx context.Context, name, version, path string) (io.ReadCloser, int64, error)
 }

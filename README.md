@@ -384,8 +384,9 @@ that has at least one rule:
   `storage` sources serve, per ecosystem, with a search over names,
   descriptions and keywords. Public packages from `registry` sources aren't
   listed.
-- A package's page shows how to add it, its versions, what it requires and
-  which packages here require it. A version's page shows its files with
+- A package's page shows how to add it, its readme, its versions, what it
+  requires and which packages here require it. Maven artifacts have no
+  readme. A version's page shows its files with
   their sizes and digests, and where they came from: the remote, tag and
   commit, or who published them from which device.
 - `/setup/<ecosystem>` is a step-by-step guide per configured ecosystem,

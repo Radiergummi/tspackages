@@ -43,6 +43,7 @@ Packagist
 pnpm
 POM(?:s|'s)?
 PyPI
+(?:README|[Rr]eadmes?)
 setuptools
 SHA-?(?:1|256|512)
 systemd

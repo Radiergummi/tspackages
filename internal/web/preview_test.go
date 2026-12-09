@@ -29,7 +29,7 @@ func previewWeb() *web.Web {
 			{Name: "hosted", Ecosystem: "npm", OK: false, Detail: "store unreachable"},
 		}},
 		Sections: []web.Section{
-			withCatalog(composer.StatusSection(nil, nil, nil), previewComposer), pypi.StatusSection(nil, nil),
+			withCatalog(composer.StatusSection(nil, nil, nil), previewReadmes), pypi.StatusSection(nil, nil),
 			withCatalog(npm.StatusSection(nil), previewNPM), maven.StatusSection(nil),
 		},
 	})
@@ -93,4 +93,35 @@ func TestPreview(t *testing.T) {
 		mux.ServeHTTP(rw, r.WithContext(identity.WithCaller(r.Context(), *caller)))
 	})}
 	t.Fatal(srv.Serve(ln))
+}
+
+// previewReadmes gives the preview's packages a readme with what readmes
+// usually hold: headings, a table, code, a task list and a picture.
+var previewReadmes = &readmeCatalog{fakeCatalog: previewComposer,
+	readmes: map[string]web.Readme{"acme/schema@2.4.1": {Name: "README.md", Body: []byte(`# Schema
+
+Value objects and JSON Schema documents for the entities that Acme services exchange: suppliers, capabilities, projects and search requirements.
+
+![A small picture](img/a.svg)
+
+## Usage
+
+` + "```php" + `
+use Acme\Schema\Supplier;
+
+$supplier = Supplier::fromArray($payload);
+$supplier->validate(); // throws on a mismatch
+` + "```" + `
+
+| Entity | Document |
+| --- | --- |
+| Supplier | ` + "`resources/schema/supplier.json`" + ` |
+| Project | ` + "`resources/schema/project.json`" + ` |
+
+- [x] Suppliers
+- [ ] Contracts
+
+> Tag a commit on ` + "`main`" + ` to release. See the [changelog](CHANGELOG.md) and <a href="https://example.com/docs">the docs</a>.
+`)}},
+	files: map[string][]byte{"acme/schema@2.4.1:img/a.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" width="120" height="40"><rect width="120" height="40" rx="6" fill="#0b4fd3"/><circle cx="20" cy="20" r="8" fill="#fff"/></svg>`)},
 }

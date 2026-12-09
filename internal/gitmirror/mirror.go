@@ -828,6 +828,54 @@ func (m *Mirror) ListTree(ctx context.Context, commit, dir string) ([]TreeEntry,
 	return tp.entries, nil
 }
 
+// ListDir lists what is directly in dir ("" = the root) at commit: files,
+// symlinks, submodules and directories, with paths from the repository root.
+// A dir that isn't a directory there has nothing. It is bounded as ListTree
+// is.
+func (m *Mirror) ListDir(ctx context.Context, commit, dir string) ([]TreeEntry, error) {
+	if dir == "" {
+		return m.lsTree(ctx, commit)
+	}
+	if err := checkPath(dir); err != nil {
+		return nil, err
+	}
+	return m.lsTree(ctx, commit, "--", dir+"/")
+}
+
+// Entry returns the tree entry at path p of commit, and whether there is
+// one. A path through a symlink or a file has none.
+func (m *Mirror) Entry(ctx context.Context, commit, p string) (TreeEntry, bool, error) {
+	if err := checkPath(p); err != nil {
+		return TreeEntry{}, false, err
+	}
+	entries, err := m.lsTree(ctx, commit, "--", p)
+	for _, e := range entries {
+		if e.Path == p {
+			return e, true, nil
+		}
+	}
+	return TreeEntry{}, false, err
+}
+
+// lsTree lists one level of commit's tree: the root, or what paths names.
+func (m *Mirror) lsTree(ctx context.Context, commit string, paths ...string) ([]TreeEntry, error) {
+	if err := checkCommit(commit); err != nil {
+		return nil, err
+	}
+	tp := &treeParser{}
+	_, err := m.git(ctx, m.dir, nil, tp, append([]string{"ls-tree", "-z", "--full-tree", commit}, paths...)...)
+	if tp.err != nil {
+		return nil, tp.err // git died of the closed pipe; the cause is ours
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(tp.buf) > 0 {
+		return nil, fmt.Errorf("gitmirror: unexpected ls-tree output %q", tp.buf)
+	}
+	return tp.entries, nil
+}
+
 // treeParser parses `ls-tree -z` output as it is written.
 type treeParser struct {
 	buf     []byte

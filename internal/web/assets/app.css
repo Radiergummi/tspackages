@@ -267,3 +267,12 @@ h1 .version { font-weight: 400; color: var(--muted); }
 .narrow { display: block; margin: 0 0 0.75rem; color: var(--muted); font-size: 0.875rem; }
 .narrow input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 4px; padding: 0.375rem 0.625rem; margin-left: 0.5rem; }
 #results > .filter { margin-bottom: 1rem; }
+
+.readme { overflow-wrap: anywhere; }
+.readme > :first-child { margin-top: 0; }
+.readme h3, .readme h4, .readme h5, .readme h6 { margin: 1.5rem 0 0.5rem; }
+.readme img { max-width: 100%; height: auto; }
+.readme table { width: auto; max-width: 100%; display: block; overflow-x: auto; }
+.readme blockquote { margin: 0 0 1rem; padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--muted); }
+.readme hr { border: 0; border-top: 1px solid var(--rule); margin: 1.5rem 0; }
+.readme li > input[type="checkbox"] { margin-right: 0.375rem; }

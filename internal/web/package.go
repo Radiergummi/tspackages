@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -42,7 +43,7 @@ type tagRow struct{ Tag, Version, URL string }
 // tabLink is one of a package page's tabs.
 type tabLink struct {
 	Label, Icon, URL string
-	Count            int
+	Count            int // -1: the tab has no count
 	Current          bool
 }
 
@@ -53,7 +54,8 @@ type packageData struct {
 	Notices                     []string
 	Tab                         string
 	Tabs                        []tabLink
-	Versions                    []versionRow // the versions tab's page
+	Readme                      template.HTML // sanitised by internal/readme
+	Versions                    []versionRow  // the versions tab's page
 	Pager                       pager
 	Rail                        []versionRow
 	Tags                        []tagRow // npm dist-tags, latest first
@@ -80,6 +82,7 @@ type versionData struct {
 	Requires                    []depRow
 	License, Runtime            string
 	Homepage, Repository        link
+	Readme                      template.HTML // sanitised by internal/readme
 	Remote                      link
 	Tag, Commit, CommitShort    string
 	Dir                         string
@@ -163,6 +166,9 @@ func versionRows(eco, name string, refs []VersionRef, now time.Time) []versionRo
 	return out
 }
 
+// isNotFound reports a definite miss.
+func isNotFound(err error) bool { return errors.Is(err, resolve.ErrNotFound) }
+
 // catalogFailed answers a catalog error: a definite miss is the plain 404,
 // anything else a 502 that says nothing about the cause.
 func (w *Web) catalogFailed(rw http.ResponseWriter, r *http.Request, eco string, err error) {
@@ -194,15 +200,16 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	if file := r.URL.Query().Get("file"); file != "" && r.URL.Query().Get("version") != "" {
+		w.readmeImage(ctx, rw, r, s, name, r.URL.Query().Get("version"), file)
+		return
+	}
 	if v := r.URL.Query().Get("version"); v != "" {
 		w.version(ctx, rw, r, c, s, name, v)
 		return
 	}
 	tab := r.URL.Query().Get("tab")
-	if tab == "" {
-		tab = "versions"
-	}
-	if tab != "versions" && tab != "requires" && tab != "usedby" {
+	if tab != "" && tab != "readme" && tab != "versions" && tab != "requires" && tab != "usedby" {
 		w.fail(rw, r, http.StatusNotFound)
 		return
 	}
@@ -240,13 +247,14 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 		shown = p.Versions[0].Version
 	}
 	var requires []Dependency
+	var shownID string // the shown version's content, for its readme
 	if shown != "" && p.Withheld == "" {
 		if s.Use != nil {
 			d.Use = codeWithHost(s.Use(p.Name, shown), hostOf(r, w.hostname))
 		}
 		switch v, err := s.Catalog.Version(ctx, name, shown); {
 		case err == nil:
-			requires, d.License, d.Runtime = v.Requires, v.License, v.Runtime
+			requires, d.License, d.Runtime, shownID = v.Requires, v.License, v.Runtime, contentID(v)
 			if d.Description == "" {
 				d.Description = v.Description
 			}
@@ -256,11 +264,26 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 		}
 	}
 	dependents := w.usedBy(c, s.Ecosystem, p.Name)
-	d.Tabs = []tabLink{
-		{Label: "Versions", Icon: "tag", URL: base, Count: len(p.Versions), Current: tab == "versions"},
-		{Label: "Requires", Icon: "package", URL: base + "?tab=requires", Count: len(requires), Current: tab == "requires"},
-		{Label: "Used by", Icon: "network", URL: base + "?tab=usedby", Count: len(dependents), Current: tab == "usedby"},
+	// The readme is the page's front when there is one; else the versions.
+	if p.Withheld == "" {
+		d.Readme = w.renderedReadme(ctx, s, p.Name, shown, shownID, 2)
 	}
+	versionsURL := base
+	if d.Readme != "" {
+		versionsURL = base + "?tab=versions"
+		if tab == "" {
+			tab = "readme"
+		}
+		d.Tabs = append(d.Tabs, tabLink{Label: "Readme", Icon: "book-open", URL: base, Count: -1, Current: tab == "readme"})
+	} else if tab == "" || tab == "readme" {
+		tab = "versions"
+	}
+	d.Tab = tab
+	d.Tabs = append(d.Tabs,
+		tabLink{Label: "Versions", Icon: "tag", URL: versionsURL, Count: len(p.Versions), Current: tab == "versions"},
+		tabLink{Label: "Requires", Icon: "package", URL: base + "?tab=requires", Count: len(requires), Current: tab == "requires"},
+		tabLink{Label: "Used by", Icon: "network", URL: base + "?tab=usedby", Count: len(dependents), Current: tab == "usedby"},
+	)
 	for _, tag := range slices.Sorted(maps.Keys(p.Tags)) {
 		row := tagRow{Tag: tag, Version: p.Tags[tag], URL: packageURL(s.Ecosystem, p.Name, p.Tags[tag])}
 		if tag == "latest" {
@@ -328,6 +351,7 @@ func (w *Web) version(ctx context.Context, rw http.ResponseWriter, r *http.Reque
 	if v.Origin.Remote != "" {
 		d.Remote = webLink(metrics.RedactRemote(v.Origin.Remote))
 	}
+	d.Readme = w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3)
 	if u := v.Origin.Uploader; u != nil {
 		d.Uploader, d.Node, d.UploaderTags = u.Login, u.NodeName, u.Tags
 		if d.Uploader == "" {

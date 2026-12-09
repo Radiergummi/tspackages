@@ -1,15 +1,22 @@
 package composer
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/archive"
+	"github.com/radiergummi/tspackages/internal/gitmirror"
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/web"
@@ -403,4 +410,108 @@ func licenseOf(v any) string {
 		return strings.Join(names, ", ")
 	}
 	return ""
+}
+
+// version returns the package and the version of it called version.
+func (c *catalog) version(ctx context.Context, name, version string) (found, Version, error) {
+	f, err := c.find(ctx, name)
+	if err != nil {
+		return found{}, Version{}, err
+	}
+	i := slices.IndexFunc(f.versions, func(v Version) bool { return v.Version == version })
+	if i < 0 {
+		return found{}, Version{}, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
+	}
+	return f, f.versions[i], nil
+}
+
+// mirror returns the mirror a git-built package comes from.
+func (f found) mirror() (*gitmirror.Mirror, bool) {
+	remote := f.idx.remotes[f.name]
+	i := slices.IndexFunc(f.git.mirrors, func(m *gitmirror.Mirror) bool { return m.Remote() == remote })
+	if i < 0 {
+		return nil, false
+	}
+	return f.git.mirrors[i], true
+}
+
+// archiveOf opens a stored version's zip and returns the directory its
+// composer.json is in: the package's root.
+func (f found) archiveOf(ctx context.Context, v Version) (*zip.Reader, string, error) {
+	data, err := f.storage.readZip(ctx, f.name, normalizedOf(v))
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil, "", fmt.Errorf("%w: %s %s", resolve.ErrNotFound, f.name, v.Version)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s %s: unreadable archive", resolve.ErrNotFound, f.name, v.Version)
+	}
+	manifest, err := archive.FindFile(zr, "composer.json")
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s %s: no composer.json", resolve.ErrNotFound, f.name, v.Version)
+	}
+	root := path.Dir(manifest.Name)
+	if root == "." {
+		root = ""
+	}
+	return zr, root, nil
+}
+
+// Readme returns a version's readme: for a git-built version the file at
+// its pinned commit (also when export-ignore keeps it out of the archive),
+// for an uploaded one the file in its zip.
+func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme, error) {
+	f, v, err := c.version(ctx, name, version)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	var file string
+	var body []byte
+	if f.git != nil {
+		m, ok := f.mirror()
+		if !ok {
+			return web.Readme{}, fmt.Errorf("%w: no mirror for %s", resolve.ErrNotFound, name)
+		}
+		file, body, err = readme.FromCommit(ctx, m, v.Reference, "")
+	} else {
+		var zr *zip.Reader
+		var root string
+		if zr, root, err = f.archiveOf(ctx, v); err == nil {
+			file, body, err = readme.FromZip(zr, root)
+		}
+	}
+	if err != nil {
+		return web.Readme{}, err
+	}
+	return web.Readme{Name: file, Body: body}, nil
+}
+
+// ReadmeFile returns a file beside a version's readme, from the same place
+// the readme is read from.
+func (c *catalog) ReadmeFile(ctx context.Context, name, version, p string) (io.ReadCloser, int64, error) {
+	f, v, err := c.version(ctx, name, version)
+	if err != nil {
+		return nil, 0, err
+	}
+	var body []byte
+	if f.git != nil {
+		m, ok := f.mirror()
+		if !ok {
+			return nil, 0, fmt.Errorf("%w: no mirror for %s", resolve.ErrNotFound, name)
+		}
+		body, err = readme.FileFromCommit(ctx, m, v.Reference, "", p)
+	} else {
+		var zr *zip.Reader
+		var root string
+		if zr, root, err = f.archiveOf(ctx, v); err == nil {
+			body, err = readme.FileFromZip(zr, root, p)
+		}
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
 }
