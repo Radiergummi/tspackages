@@ -666,6 +666,29 @@ func TestUpstreamURLEscaped(t *testing.T) {
 
 // TestReleaseChecksumPermanent: a release file's .sha1 is fetched once;
 // a non-timestamped SNAPSHOT file's is refreshed after the TTL.
+// A release's mapping is permanent only while its bytes verify: a mismatch
+// drops it, so the next request reads the upstream's .sha1 again.
+func TestMismatchDropsChecksum(t *testing.T) {
+	e := newRegEnv(t)
+	ctx := context.Background()
+	p := mustPath(t, upJar)
+	e.up.set(upJar, jarData)
+	e.up.set(upJar+".sha1", sha1Hex("other bytes"))
+	if _, err := readFile(e.src.File(ctx, p)); !errors.Is(err, relay.ErrDigestMismatch) {
+		t.Fatalf("wrong .sha1: err = %v", err)
+	}
+	e.relay.Wait()
+
+	e.up.set(upJar+".sha1", sha1Hex(jarData))
+	if b, err := readFile(e.src.File(ctx, p)); err != nil || string(b) != jarData {
+		t.Fatalf("corrected .sha1: %q, %v", b, err)
+	}
+	e.relay.Wait()
+	if n := e.up.count(upJar + ".sha1"); n != 2 {
+		t.Errorf(".sha1 fetched %d times, want 2", n)
+	}
+}
+
 func TestReleaseChecksumPermanent(t *testing.T) {
 	e := newRegEnv(t)
 	ctx := context.Background()
