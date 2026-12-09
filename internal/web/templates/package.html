@@ -28,11 +28,24 @@
 {{range .Data.Tags}}<dt>{{.Tag}}</dt><dd><a href="{{.URL}}">{{.Version}}</a></dd>
 {{end}}</dl>
 </section>
+{{end}}{{with .Data.Repo}}<section aria-labelledby="r-repo">
+<h2 id="r-repo">Repository</h2>
+<a class="repo-link" href="{{.URL}}" rel="noopener noreferrer">{{template "icon" "github"}}<span><span class="skip">GitHub: </span>{{.Name}}</span></a>
+<ul class="facts">
+{{if .Pushed}}<li>{{template "icon" "history"}}<span>Last push <time datetime="{{.PushedISO}}">{{.Pushed}}</time></span></li>
+{{end}}<li>{{template "icon" "circle-dot"}}<a href="{{.IssuesURL}}" rel="noopener noreferrer">{{.Issues}}</a></li>
+</ul>
+{{if .People}}<ul class="people" aria-label="Top contributors">
+{{range .People}}<li>{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{end}}{{if .Avatar}}<img src="{{.Avatar}}" alt="{{.Login}}" width="28" height="28" loading="lazy">{{else}}{{.Login}}{{end}}{{if .URL}}</a>{{end}}</li>
+{{end}}</ul>
+{{end}}{{if .Topics}}<p class="topics"><span class="skip">Topics: </span>{{range $i, $t := .Topics}}{{if $i}}, {{end}}{{$t}}{{end}}</p>
+{{end}}</section>
 {{end}}<section aria-labelledby="r-details">
 <h2 id="r-details">Details</h2>
 <dl>
 {{if .Data.License}}<dt>License</dt><dd>{{.Data.License}}</dd>
 {{end}}{{if .Data.Runtime}}<dt>Requires</dt><dd>{{.Data.Runtime}}</dd>
+{{end}}{{if .Data.Homepage.Text}}<dt>Homepage</dt><dd>{{template "link" .Data.Homepage}}</dd>
 {{end}}{{if .Data.Source}}<dt>Served by</dt><dd>{{.Data.Source}}</dd>
 {{end}}<dt>Your access</dt>
 <dd>{{.Data.Access}}</dd>

@@ -590,7 +590,7 @@ func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme,
 	case "text/x-rst":
 		file = "README.rst"
 	}
-	return web.Readme{Name: file, Body: body}, nil
+	return web.Readme{Name: file, Body: body, Detached: true}, nil
 }
 
 // ReadmeFile finds nothing: a description is one text, with no files

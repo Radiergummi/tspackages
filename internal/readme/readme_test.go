@@ -92,7 +92,8 @@ func TestRenderRelativeLinks(t *testing.T) {
 	var asked []string
 	o := Options{Link: func(p string) string { asked = append(asked, p); return "https://git.example/blob/" + p }}
 	got := render("[doc](docs/a.md) [up](../../x.md?y=1#z) [abs](/CHANGELOG.md) [here](#usage) [dot](./b/../c.md)", o)
-	want := []string{"docs/a.md", "x.md", "CHANGELOG.md", "c.md"}
+	// A link may leave the readme's directory: its resolver knows where that is.
+	want := []string{"docs/a.md", "../../x.md", "/CHANGELOG.md", "c.md"}
 	if strings.Join(asked, " ") != strings.Join(want, " ") {
 		t.Errorf("asked for %v, want %v", asked, want)
 	}

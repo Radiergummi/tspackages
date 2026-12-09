@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,7 +56,9 @@ type packageData struct {
 	Tab                         string
 	Tabs                        []tabLink
 	Readme                      template.HTML // sanitised by internal/readme
-	Versions                    []versionRow  // the versions tab's page
+	Repo                        *repoView     // nil without repository data
+	Homepage                    link
+	Versions                    []versionRow // the versions tab's page
 	Pager                       pager
 	Rail                        []versionRow
 	Tags                        []tagRow // npm dist-tags, latest first
@@ -83,6 +86,8 @@ type versionData struct {
 	License, Runtime            string
 	Homepage, Repository        link
 	Readme                      template.HTML // sanitised by internal/readme
+	Notes                       template.HTML // release notes, sanitised by internal/readme
+	Release                     link          // the release the notes are of
 	Remote                      link
 	Tag, Commit, CommitShort    string
 	Dir                         string
@@ -236,6 +241,16 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 	if p.Withheld != "" {
 		d.Notices = append(d.Notices, "This "+s.Noun+" is not served: "+p.Withheld+".")
 	}
+	repo, hasRepo := w.repoOf(p.Remote)
+	if hasRepo {
+		d.Repo = repoBlock(repo, now)
+		if repo.Homepage != "" {
+			d.Homepage = webLink(repo.Homepage)
+		}
+		if repo.Archived {
+			d.Notices = append(d.Notices, "The repository of this "+s.Noun+" is archived on GitHub: it gets no new versions.")
+		}
+	}
 	if s.Shadowed != nil {
 		if first := s.Shadowed(s.key(name)); first != "" {
 			d.Notices = append(d.Notices, fmt.Sprintf("The source %q is asked first for this name. If it has a %s of this name, clients get that one, not this.", first, s.Noun))
@@ -247,6 +262,7 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 		shown = p.Versions[0].Version
 	}
 	var requires []Dependency
+	var origin Origin  // of the shown version, when it is built from the package's remote
 	var shownID string // the shown version's content, for its readme
 	if shown != "" && p.Withheld == "" {
 		if s.Use != nil {
@@ -258,15 +274,21 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 			if d.Description == "" {
 				d.Description = v.Description
 			}
+			if hasRepo && v.Origin.Remote == p.Remote {
+				origin = v.Origin
+			}
 		case !errors.Is(err, resolve.ErrNotFound):
 			w.catalogFailed(rw, r, s.Ecosystem, err)
 			return
 		}
 	}
+	if hasRepo {
+		d.Description, d.License = cmp.Or(d.Description, repo.Description), cmp.Or(d.License, repo.License)
+	}
 	dependents := w.usedBy(c, s.Ecosystem, p.Name)
 	// The readme is the page's front when there is one; else the versions.
 	if p.Withheld == "" {
-		d.Readme = w.renderedReadme(ctx, s, p.Name, shown, shownID, 2)
+		d.Readme = w.renderedReadme(ctx, s, p.Name, shown, shownID, 2, blobLink(repo, origin.Commit, origin.Dir), repoKey(repo, origin))
 	}
 	versionsURL := base
 	if d.Readme != "" {
@@ -351,7 +373,16 @@ func (w *Web) version(ctx context.Context, rw http.ResponseWriter, r *http.Reque
 	if v.Origin.Remote != "" {
 		d.Remote = webLink(metrics.RedactRemote(v.Origin.Remote))
 	}
-	d.Readme = w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3)
+	var linkTo func(string) string
+	var linkKey string
+	if repo, ok := w.repoOf(v.Origin.Remote); ok {
+		linkTo, linkKey = blobLink(repo, v.Origin.Commit, v.Origin.Dir), repoKey(repo, v.Origin)
+		if rel, ok := repo.Releases[v.Origin.Tag]; ok && v.Origin.Tag != "" && rel.Body != "" {
+			d.Notes = w.releaseNotes(ctx, rel.Body)
+			d.Release = link{Text: cmp.Or(rel.Name, v.Origin.Tag), URL: githubURL(repo, "releases", "tag", v.Origin.Tag)}
+		}
+	}
+	d.Readme = w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3, linkTo, linkKey)
 	if u := v.Origin.Uploader; u != nil {
 		d.Uploader, d.Node, d.UploaderTags = u.Login, u.NodeName, u.Tags
 		if d.Uploader == "" {

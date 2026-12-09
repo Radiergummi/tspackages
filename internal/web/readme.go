@@ -44,8 +44,8 @@ const (
 	// can mean reading a whole archive.
 	fileSlots = 2
 
-	stillRendering = `<p class="muted">This readme is still being rendered. Reload the page in a moment.</p>`
-	cantRender     = `<p class="muted">This readme can't be shown.</p>`
+	stillRendering = `<p class="muted">This text is still being rendered. Reload the page in a moment.</p>`
+	cantRender     = `<p class="muted">This text can't be shown.</p>`
 )
 
 // contentID tells a version's content from what the same version held
@@ -75,26 +75,26 @@ func filesKey(s Section, name, version string) string {
 // the version's contentID. It is rendered once for that content and kept, a
 // missing one included; one that couldn't be read is not.
 // top is the heading level the readme's own h1 gets on the page it is for.
-func (w *Web) renderedReadme(ctx context.Context, s Section, name, version, id string, top int) template.HTML {
+// linkTo resolves the readme's relative links (see blobLink) and linkKey names
+// where to, for the cache; without them the links are text.
+func (w *Web) renderedReadme(ctx context.Context, s Section, name, version, id string, top int, linkTo func(string) string, linkKey string) template.HTML {
 	rs, ok := s.Catalog.(Readmes)
 	if !ok || version == "" {
 		return ""
 	}
-	key := filesKey(s, name, version) + "\x00" + id + "\x00" + strconv.Itoa(top)
+	key := filesKey(s, name, version) + "\x00" + id + "\x00" + strconv.Itoa(top) + "\x00" + linkKey
 	if h, ok := w.readmes.Get(key); ok {
 		return h
 	}
 	// Whoever asks meanwhile waits for the same rendering.
 	h, _ := flight.Do(ctx, &w.rendering, key, func() (template.HTML, error) {
-		return w.renderReadme(ctx, rs, s, name, version, key, top)
+		return w.renderReadme(ctx, rs, s, name, version, key, top, linkTo)
 	})
 	return h
 }
 
 // renderReadme reads and renders a readme and keeps the result under key.
-// Rendering takes a slot and at most the render budget of the caller's
-// time: past that the page says so, and shows the readme once it is done.
-func (w *Web) renderReadme(ctx context.Context, rs Readmes, s Section, name, version, key string, top int) (template.HTML, error) {
+func (w *Web) renderReadme(ctx context.Context, rs Readmes, s Section, name, version, key string, top int, linkTo func(string) string) (template.HTML, error) {
 	rd, err := rs.Readme(ctx, name, version)
 	if err != nil {
 		// Only a definite miss is remembered; a failing store is asked
@@ -105,6 +105,31 @@ func (w *Web) renderReadme(ctx context.Context, rs Readmes, s Section, name, ver
 		}
 		return "", nil
 	}
+	files := map[string]bool{}
+	o := readme.Options{
+		TopHeading: top,
+		Image: func(p string) string {
+			if !imagePath(p) {
+				return ""
+			}
+			files[p] = true
+			return packageURL(s.Ecosystem, name, version) + "&file=" + url.QueryEscape(p)
+		},
+	}
+	if !rd.Detached {
+		o.Link = linkTo
+	}
+	return w.bounded(ctx, key, func() template.HTML {
+		h := readme.Render(rd.Name, rd.Body, o)
+		w.readmeFiles.Put(filesKey(s, name, version), files)
+		return h
+	})
+}
+
+// bounded runs render and keeps its result under key. Rendering takes a
+// slot and at most the render budget of the caller's time: past that the
+// page says so, and shows the result once it is there.
+func (w *Web) bounded(ctx context.Context, key string, render func() template.HTML) (template.HTML, error) {
 	select {
 	case w.renderSlot <- struct{}{}:
 	case <-ctx.Done():
@@ -117,30 +142,19 @@ func (w *Web) renderReadme(ctx context.Context, rs Readmes, s Section, name, ver
 	)
 	go func() {
 		defer func() { <-w.renderSlot }()
-		files := map[string]bool{}
 		var h template.HTML = cantRender
 		func() {
-			// A parser's panic costs this readme, not the registry.
+			// A parser's panic costs this text, not the registry.
 			defer func() {
 				if r := recover(); r != nil {
-					slog.Error("web: rendering a readme panicked", "ecosystem", s.Ecosystem, "package", name, "version", version, "panic", r)
+					slog.Error("web: rendering Markdown panicked", "panic", r)
 				}
 			}()
-			h = readme.Render(rd.Name, rd.Body, readme.Options{
-				TopHeading: top,
-				Image: func(p string) string {
-					if !imagePath(p) {
-						return ""
-					}
-					files[p] = true
-					return packageURL(s.Ecosystem, name, version) + "&file=" + url.QueryEscape(p)
-				},
-			})
+			h = render()
 		}()
 		mu.Lock()
 		finished = true
 		w.readmes.Put(key, h)
-		w.readmeFiles.Put(filesKey(s, name, version), files)
 		mu.Unlock()
 		done <- h
 	}()
@@ -171,7 +185,7 @@ func (w *Web) shownFiles(ctx context.Context, s Section, name, version string) m
 	if err != nil {
 		return nil
 	}
-	w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3)
+	w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3, nil, "")
 	files, _ := w.readmeFiles.Get(filesKey(s, v.Name, v.Version))
 	return files
 }

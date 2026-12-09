@@ -350,6 +350,10 @@ ecosystems:
   allowed for `api.github.com`.
 - The App needs `Contents: read` (and the `Metadata: read` every App has),
   installed on the repositories the git sources name.
+- For packages of a `github_app: true` source, the web interface shows
+  what GitHub says about the repository: description, topics, last push,
+  open issues and pull requests, contributors, and each version's release
+  notes. It needs no further permission.
 
 ## Serving a Tailscale service
 
@@ -386,7 +390,10 @@ that has at least one rule:
   listed.
 - A package's page shows how to add it, its readme, its versions, what it
   requires and which packages here require it. Maven artifacts have no
-  readme. A version's page shows its files with
+  readme. A package built from a repository the
+  [GitHub App](#app-installation-tokens) reads also shows that repository:
+  last push, open issues and pull requests, contributors, topics, and
+  release notes per version. A version's page shows its files with
   their sizes and digests, and where they came from: the remote, tag and
   commit, or who published them from which device.
 - `/setup/<ecosystem>` is a step-by-step guide per configured ecosystem,

@@ -13,6 +13,7 @@ import (
 	"github.com/radiergummi/tspackages/internal/ecosystem/maven"
 	"github.com/radiergummi/tspackages/internal/ecosystem/npm"
 	"github.com/radiergummi/tspackages/internal/ecosystem/pypi"
+	"github.com/radiergummi/tspackages/internal/githubrepo"
 	"github.com/radiergummi/tspackages/internal/identity"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -32,7 +33,19 @@ func previewWeb() *web.Web {
 			withCatalog(composer.StatusSection(nil, nil, nil), previewReadmes), pypi.StatusSection(nil, nil),
 			withCatalog(npm.StatusSection(nil), previewNPM), maven.StatusSection(nil),
 		},
+		Repo: func(remote string) (githubrepo.Repo, bool) { return previewRepo, remote == previewRemote },
 	})
+}
+
+// previewRemote is the remote acme/schema is built from in the preview, and
+// previewRepo what GitHub says about it.
+const previewRemote = "https://github.com/acme/schema.git"
+
+var previewRepo = githubrepo.Repo{
+	FullName: "acme/schema", Description: "Shared schema definitions.", Homepage: "https://schema.example.com", DefaultBranch: "main",
+	Topics: []string{"php", "json-schema", "contracts"}, PushedAt: ago(50 * time.Hour), OpenIssues: 4,
+	Contributors: []githubrepo.Contributor{{Login: "ada"}, {Login: "grace"}, {Login: "dependabot[bot]"}},
+	Releases:     map[string]githubrepo.Release{"v2.4.1": {Name: "2.4.1", Body: "## Fixed\n\n- Supplier documents with an empty `capabilities` list validate again.\n\n## Changed\n\n- `Project::fromArray()` reports every violation, not the first.\n"}},
 }
 
 func withCatalog(s web.Section, c web.Catalog) web.Section {
@@ -49,6 +62,14 @@ func ago(d time.Duration) time.Time { return time.Now().Add(-d) }
 // dependents) plus a few more packages for the lists.
 var previewComposer = func() *fakeCatalog {
 	c := schemaCatalog()
+	// Built from a remote the preview has repository data for.
+	c.pkgs[0].Remote = previewRemote
+	for k, v := range c.vers {
+		if v.Name == "acme/schema" {
+			v.Origin.Remote = previewRemote
+			c.vers[k] = v
+		}
+	}
 	c.pkgs = append(c.pkgs, previewMore.pkgs...)
 	many := web.Package{Name: "acme/many", Description: "A package with a long history.", Latest: "1.39.0", Updated: ago(time.Hour)}
 	for i := 39; i >= 0; i-- {

@@ -93,6 +93,12 @@ func (w *Web) Refresh(ctx context.Context) {
 			}
 			entries := make([]entry, len(pkgs))
 			for j, p := range pkgs {
+				// A package without a description gets its repository's.
+				if p.Description == "" {
+					if r, ok := w.repoOf(p.Remote); ok {
+						p.Description = r.Description
+					}
+				}
 				entries[j] = entry{Summary: p, key: s.key(p.Name)}
 			}
 			// Newest first; a package without a date sorts last.

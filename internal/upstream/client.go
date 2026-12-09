@@ -274,6 +274,16 @@ func (c *Client) Get(ctx context.Context, rawURL string) (*http.Response, error)
 
 // GetAccept is Get with an Accept header ("" sends none).
 func (c *Client) GetAccept(ctx context.Context, rawURL, accept string) (*http.Response, error) {
+	if accept == "" {
+		return c.GetWith(ctx, rawURL, nil)
+	}
+	return c.GetWith(ctx, rawURL, http.Header{"Accept": {accept}})
+}
+
+// GetWith is Get with request headers, such as If-None-Match. An
+// Authorization among them is not sent: only the client's own credentials
+// for the host are.
+func (c *Client) GetWith(ctx context.Context, rawURL string, header http.Header) (*http.Response, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		// The parse error quotes the whole URL; keep only its cause.
@@ -289,9 +299,8 @@ func (c *Client) GetAccept(ctx context.Context, rawURL, accept string) (*http.Re
 	if err != nil {
 		return nil, err
 	}
-	if accept != "" {
-		req.Header.Set("Accept", accept)
-	}
+	maps.Copy(req.Header, header)
+	req.Header.Del("Authorization")
 	if ts, ok := c.tokens[strings.ToLower(u.Host)]; ok {
 		tok, err := ts.Token(ctx)
 		if err != nil {
