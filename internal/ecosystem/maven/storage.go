@@ -159,9 +159,6 @@ func (s *StorageSource) Deploy(ctx context.Context, c identity.Caller, p Path, b
 	case len(p.File) > maxFileName:
 		return badRequest("file name %s is longer than %d bytes", p.File, maxFileName)
 	}
-	if err := s.guardCase(ctx, p.Coords); err != nil {
-		return err
-	}
 	_, classifier, ext := fileParts(p.Coords, p.File)
 	isPOM := classifier == "" && ext == "pom"
 	var info POMInfo
@@ -173,6 +170,10 @@ func (s *StorageSource) Deploy(ctx context.Context, c identity.Caller, p Path, b
 		err = InspectModule(body, p)
 	}
 	if err != nil {
+		return err
+	}
+	// After inspection: a refused upload must not reserve its case.
+	if err := s.guardCase(ctx, p.Coords); err != nil {
 		return err
 	}
 	sc, previous, err := s.storeFile(ctx, c, p, body)
