@@ -112,7 +112,7 @@ func (w *Web) search(rw http.ResponseWriter, r *http.Request, c identity.Caller)
 	if eco != "" {
 		base += "&eco=" + url.QueryEscape(eco)
 	}
-	start, end, pg, ok := paginate(r, len(hits), base)
+	start, end, pg, ok := paginate(r, len(hits), perPage, base)
 	if !ok {
 		w.fail(rw, r, http.StatusNotFound)
 		return

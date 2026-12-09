@@ -73,6 +73,7 @@ func (w *Web) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", w.page(w.home))
 	mux.HandleFunc("GET /search", w.page(w.search))
 	mux.HandleFunc("GET /packages/{eco}", w.page(w.packages))
+	mux.HandleFunc("GET /packages/{eco}/{name...}", w.page(w.pkg))
 	mux.HandleFunc("GET /status", w.page(w.status))
 	mux.HandleFunc("GET /access", w.page(w.access))
 	mux.HandleFunc("GET /setup", w.page(w.setupIndex))

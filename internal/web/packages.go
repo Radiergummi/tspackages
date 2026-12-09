@@ -90,10 +90,10 @@ func rowOf(s Section, p Summary, now time.Time, mixed bool) row {
 // pager is the previous and next page of a list; "" where there is none.
 type pager struct{ Prev, Next string }
 
-// paginate returns the bounds of the requested page of n rows and the links
-// around it. base is the list's address without a page; ok is false for a
-// page that doesn't exist.
-func paginate(r *http.Request, n int, base string) (start, end int, p pager, ok bool) {
+// paginate returns the bounds of the requested page of n rows, per to a
+// page, and the links around it. base is the list's address without a page;
+// ok is false for a page that doesn't exist.
+func paginate(r *http.Request, n, per int, base string) (start, end int, p pager, ok bool) {
 	page := 1
 	if v := r.URL.Query().Get("page"); v != "" {
 		var err error
@@ -101,11 +101,11 @@ func paginate(r *http.Request, n int, base string) (start, end int, p pager, ok 
 			return 0, 0, p, false
 		}
 	}
-	start = (page - 1) * perPage
+	start = (page - 1) * per
 	if start > 0 && start >= n {
 		return 0, 0, p, false
 	}
-	end = min(start+perPage, n)
+	end = min(start+per, n)
 	link := func(page int) string {
 		if page == 1 {
 			return base
@@ -151,7 +151,7 @@ func (w *Web) packages(rw http.ResponseWriter, r *http.Request, c identity.Calle
 		return
 	}
 	pkgs := w.readable(c, s.Ecosystem)
-	start, end, pg, ok := paginate(r, len(pkgs), "/packages/"+s.Ecosystem)
+	start, end, pg, ok := paginate(r, len(pkgs), perPage, "/packages/"+s.Ecosystem)
 	if !ok {
 		w.fail(rw, r, http.StatusNotFound)
 		return

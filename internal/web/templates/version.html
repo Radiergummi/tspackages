@@ -1,0 +1,43 @@
+{{define "content"}}<p class="crumbs"><a href="/">Packages</a> / <a href="/packages/{{.Data.Ecosystem}}">{{.Data.EcoTitle}}</a> / <a href="{{.Data.PackageURL}}">{{.Data.Name}}</a></p>
+<div class="cols">
+<div>
+<h1>{{.Data.Name}} <span class="version">{{.Data.Version}}</span></h1>
+{{if .Data.Description}}<p class="lede">{{.Data.Description}}</p>
+{{end}}{{template "use" .Data.Use}}{{if .Data.Use}}<p class="hint">{{.Data.Client}} has to know this registry first. <a href="/setup/{{.Data.Ecosystem}}">Set up {{.Data.Client}}</a></p>
+{{end}}{{if .Data.Files}}<h2 id="files">Files</h2>
+<ul class="files" aria-labelledby="files">
+{{range .Data.Files}}<li>
+<p class="file-name">{{.Name}} <span class="count">{{.Size}}</span></p>
+<dl class="digests">
+{{range .Digests}}<dt>{{.Label}}</dt><dd><code data-copy>{{.Value}}</code></dd>
+{{end}}</dl>
+</li>
+{{end}}</ul>
+{{end}}{{if .Data.Requires}}<h2>Requires</h2>
+{{template "deps" .Data.Requires}}{{end}}</div>
+<aside class="rail" aria-label="Details">
+<section aria-labelledby="r-origin">
+<h2 id="r-origin">Origin</h2>
+<dl>
+{{if .Data.When}}<dt>{{if .Data.Uploader}}Published{{else}}Committed{{end}}</dt><dd><time datetime="{{.Data.ISO}}">{{.Data.When}}</time></dd>
+{{end}}{{if .Data.Uploader}}<dt>Published by</dt><dd>{{.Data.Uploader}}{{if .Data.Node}} on {{.Data.Node}}{{end}}{{range .Data.UploaderTags}} <span class="count">{{.}}</span>{{end}}</dd>
+{{end}}{{if .Data.Attestation}}<dt>Attested by</dt><dd>{{.Data.Attestation}}</dd>
+{{end}}{{if .Data.Remote.Text}}<dt>Built from</dt><dd>{{template "link" .Data.Remote}}</dd>
+{{end}}{{if .Data.Dir}}<dt>Directory</dt><dd>{{.Data.Dir}}</dd>
+{{end}}{{if .Data.Tag}}<dt>Tag</dt><dd>{{.Data.Tag}}</dd>
+{{end}}{{if .Data.Commit}}<dt>Commit</dt><dd><code data-copy="{{.Data.Commit}}">{{.Data.CommitShort}}</code></dd>
+{{end}}</dl>
+</section>
+{{if or .Data.License .Data.Runtime .Data.Homepage.Text .Data.Repository.Text}}<section aria-labelledby="r-details">
+<h2 id="r-details">Details</h2>
+<dl>
+{{if .Data.License}}<dt>License</dt><dd>{{.Data.License}}</dd>
+{{end}}{{if .Data.Runtime}}<dt>Requires</dt><dd>{{.Data.Runtime}}</dd>
+{{end}}{{if .Data.Homepage.Text}}<dt>Homepage</dt><dd>{{template "link" .Data.Homepage}}</dd>
+{{end}}{{if .Data.Repository.Text}}<dt>Repository</dt><dd>{{template "link" .Data.Repository}}</dd>
+{{end}}</dl>
+</section>
+{{end}}</aside>
+</div>
+{{end}}
+{{define "link"}}{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}

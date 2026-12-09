@@ -36,14 +36,23 @@ func previewWeb() *web.Web {
 
 func withCatalog(s web.Section, c web.Catalog) web.Section {
 	s.Catalog = c
+	if s.Use == nil {
+		s.Use = composerUse
+	}
 	return s
 }
 
 func ago(d time.Duration) time.Time { return time.Now().Add(-d) }
 
-var previewComposer = &fakeCatalog{pkgs: []web.Package{
-	{Name: "acme/schema", Description: "Shared schema definitions for Acme services.", Latest: "2.4.1", Updated: ago(3 * 24 * time.Hour), Source: "repos", SourceType: "git"},
-	{Name: "acme/webhooks", Description: "Signed webhook delivery and verification.", Latest: "1.2.0", Updated: ago(15 * 24 * time.Hour), Source: "repos", SourceType: "git"},
+// previewComposer is the test catalog (acme/schema with versions, files and
+// dependents) plus a few more packages for the lists.
+var previewComposer = func() *fakeCatalog {
+	c := schemaCatalog()
+	c.pkgs = append(c.pkgs, previewMore.pkgs...)
+	return c
+}()
+
+var previewMore = &fakeCatalog{pkgs: []web.Package{
 	{Name: "acme/laravel-audit", Description: "Audit log middleware for Laravel applications.", Latest: "0.9.3", Updated: ago(50 * 24 * time.Hour), Source: "hosted", SourceType: "storage"},
 	{Name: "acme/twice", Withheld: "declared by several remotes"},
 }}
