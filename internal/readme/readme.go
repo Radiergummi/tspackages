@@ -166,7 +166,7 @@ func rewrite(clean []byte, o Options) string {
 	}
 	for _, a := range links {
 		href, ok := attr(a, "href")
-		target, relative := resolve(href)
+		target, relative := relativeTarget(href)
 		switch {
 		case !ok:
 			unwrap(a)
@@ -185,7 +185,7 @@ func rewrite(clean []byte, o Options) string {
 	}
 	for _, img := range images {
 		src, ok := attr(img, "src")
-		target, relative := resolve(src)
+		target, relative := relativeTarget(src)
 		switch {
 		case !ok:
 			img.Parent.RemoveChild(img)
@@ -217,10 +217,10 @@ var (
 	headingAtoms = [7]atom.Atom{0, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6}
 )
 
-// resolve tells an absolute reference from a relative one. For a relative
+// relativeTarget tells an absolute reference from a relative one. For a relative
 // one it returns the path, cleaned so that it can't leave the directory it
 // is relative to; "" for a reference without a path (a fragment).
-func resolve(ref string) (target string, relative bool) {
+func relativeTarget(ref string) (target string, relative bool) {
 	u, err := url.Parse(strings.TrimSpace(ref))
 	if err != nil {
 		return "", true

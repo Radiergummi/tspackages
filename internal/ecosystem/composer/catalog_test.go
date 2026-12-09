@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -616,5 +618,119 @@ func TestCatalogStorageKeepsProgress(t *testing.T) {
 	// version's record.
 	if got := d.gets.Load(); got > 2 {
 		t.Errorf("the second refresh read %d objects; the package read before was read again", got)
+	}
+}
+
+func readmes(t *testing.T, cat web.Catalog) web.Readmes {
+	t.Helper()
+	rs, ok := cat.(web.Readmes)
+	if !ok {
+		t.Fatal("the catalog has no readmes")
+	}
+	return rs
+}
+
+func TestReadmeFromCommit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	testutil.Git(t, dir, "init", "-q")
+	// export-ignore keeps the readme out of the archive Composer gets; the
+	// page still shows it.
+	commitFile(t, dir, ".gitattributes", "README.md export-ignore\n", "attrs")
+	commitFile(t, dir, "composer.json", `{"name":"matchory/lib"}`, "one")
+	commitFile(t, dir, "README.md", "# First\n\n![a](img/a.png)", "readme")
+	if err := os.MkdirAll(filepath.Join(dir, "img"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, "img/a.png", "png-one", "img")
+	testutil.Git(t, dir, "tag", "v1.0.0")
+	commitFile(t, dir, "README.md", "# Second", "readme two")
+	testutil.Git(t, dir, "tag", "v1.1.0")
+	g, _ := newGit(t, fsState(t), nil, dir)
+	if err := g.Index(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := readmes(t, NewCatalog([]Source{g}))
+	for version, want := range map[string]string{"v1.0.0": "# First\n\n![a](img/a.png)", "v1.1.0": "# Second"} {
+		rd, err := rs.Readme(ctx, "matchory/lib", version)
+		if err != nil || rd.Name != "README.md" || string(rd.Body) != want {
+			t.Errorf("%s: %q %q, %v", version, rd.Name, rd.Body, err)
+		}
+	}
+	rc, size, err := rs.ReadmeFile(ctx, "matchory/lib", "v1.0.0", "img/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(body) != "png-one" || size != int64(len(body)) {
+		t.Errorf("file %q, size %d", body, size)
+	}
+	for _, p := range []string{"../x.png", "composer.json/../../x", "missing.png"} {
+		if _, _, err := rs.ReadmeFile(ctx, "matchory/lib", "v1.0.0", p); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+	if _, err := rs.Readme(ctx, "matchory/lib", "v9.9.9"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("unknown version: %v", err)
+	}
+}
+
+func TestReadmeNoneAndMirrorLost(t *testing.T) {
+	ctx := context.Background()
+	dir := gitRepo(t, "matchory/bare")
+	testutil.Git(t, dir, "tag", "v1.0.0")
+	base := t.TempDir()
+	g, _ := newGitIn(t, base, fsState(t), nil, dir)
+	if err := g.Index(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := readmes(t, NewCatalog([]Source{g}))
+	if _, err := rs.Readme(ctx, "matchory/bare", "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a repository without a readme: %v", err)
+	}
+	// The version stays served when the mirror is gone; it has no readme then.
+	if err := os.RemoveAll(base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rs.Readme(ctx, "matchory/bare", "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a lost mirror: %v, want not found", err)
+	}
+}
+
+func TestReadmeFromZip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newSource(t)
+	for version, files := range map[string]map[string]string{
+		"1.0.0": {"composer.json": `{"name":"matchory-internal/foo"}`, "ReadMe.md": "# Root", "docs/a.png": "png", "docs/README.md": "# inner"},
+		"2.0.0": {"foo-2.0.0/composer.json": `{"name":"matchory-internal/foo"}`, "foo-2.0.0/README.rst": "Top\n===", "foo-2.0.0/b.svg": "<svg/>"},
+		"3.0.0": {"composer.json": `{"name":"matchory-internal/foo"}`, "src/a.php": "<?php"},
+	} {
+		if _, err := s.Upload(ctx, caller, "matchory-internal/foo", version, testutil.ZipOf(t, files)); err != nil {
+			t.Fatalf("%s: %v", version, err)
+		}
+	}
+	rs := readmes(t, NewCatalog([]Source{s}))
+	if rd, err := rs.Readme(ctx, "matchory-internal/foo", "1.0.0"); err != nil || rd.Name != "ReadMe.md" || string(rd.Body) != "# Root" {
+		t.Errorf("1.0.0: %+v, %v", rd, err)
+	}
+	if rd, err := rs.Readme(ctx, "matchory-internal/foo", "2.0.0"); err != nil || rd.Name != "README.rst" || string(rd.Body) != "Top\n===" {
+		t.Errorf("2.0.0 (one top-level directory): %+v, %v", rd, err)
+	}
+	if _, err := rs.Readme(ctx, "matchory-internal/foo", "3.0.0"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("3.0.0 has no readme: %v", err)
+	}
+	for version, p := range map[string]string{"1.0.0": "docs/a.png", "2.0.0": "b.svg"} {
+		rc, size, err := rs.ReadmeFile(ctx, "matchory-internal/foo", version, p)
+		if err != nil || size <= 0 {
+			t.Errorf("%s %s: size %d, %v", version, p, size, err)
+			continue
+		}
+		rc.Close()
+	}
+	for _, p := range []string{"../../etc/passwd", "docs", "missing.png", "/docs/a.png"} {
+		if _, _, err := rs.ReadmeFile(ctx, "matchory-internal/foo", "1.0.0", p); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%q: %v", p, err)
+		}
 	}
 }

@@ -398,3 +398,72 @@ func TestMetadataCacheIsChargedForWhatItKeeps(t *testing.T) {
 		t.Errorf("parsed metadata of %d bytes is charged %d", len(long), info.size)
 	}
 }
+
+func pyReadmes(t *testing.T, cat web.Catalog) web.Readmes {
+	t.Helper()
+	rs, ok := cat.(web.Readmes)
+	if !ok {
+		t.Fatal("the catalog has no readmes")
+	}
+	return rs
+}
+
+func TestReadmeIsTheMetadataDescription(t *testing.T) {
+	ctx := context.Background()
+	e := newStoreEnv(t)
+	whl := wheelOf(t, "acme_core", "1.2.0", metadataFor("acme_core", "1.2.0", coreMeta)+"\n# Core\n\nBilling things.\n")
+	if _, err := e.upload(t, "acme-core", "1.2.0", "acme_core-1.2.0-py3-none-any.whl", whl, sum256(whl)); err != nil {
+		t.Fatal(err)
+	}
+	// An sdist whose PKG-INFO isn't stored as metadata: read from the file.
+	info := "Metadata-Version: 2.2\nName: acme-dyn\nVersion: 1.0.0\nDynamic: Requires-Dist\nDescription-Content-Type: text/x-rst; charset=UTF-8\n\nDyn\n===\n"
+	sdist := sdistOf(t, "acme_dyn-1.0.0", info)
+	if _, err := e.upload(t, "acme-dyn", "1.0.0", "acme_dyn-1.0.0.tar.gz", sdist, sum256(sdist)); err != nil {
+		t.Fatal(err)
+	}
+	// No content type: plain text. No description: no readme.
+	plain := wheelOf(t, "acme_plain", "1.0.0", metadataFor("acme_plain", "1.0.0")+"\nJust words.\n")
+	if _, err := e.upload(t, "acme-plain", "1.0.0", "acme_plain-1.0.0-py3-none-any.whl", plain, sum256(plain)); err != nil {
+		t.Fatal(err)
+	}
+	bare := wheelOf(t, "acme_bare", "1.0.0", metadataFor("acme_bare", "1.0.0"))
+	if _, err := e.upload(t, "acme-bare", "1.0.0", "acme_bare-1.0.0-py3-none-any.whl", bare, sum256(bare)); err != nil {
+		t.Fatal(err)
+	}
+	rs := pyReadmes(t, NewCatalog([]Source{e.src}))
+	for _, c := range []struct{ name, version, file, body string }{
+		{"acme-core", "1.2", "README.md", "# Core\n\nBilling things.\n"},
+		{"Acme_Dyn", "1.0.0", "README.rst", "Dyn\n===\n"},
+		{"acme-plain", "1.0.0", "README.txt", "Just words.\n"},
+	} {
+		r, err := rs.Readme(ctx, c.name, c.version)
+		if err != nil || r.Name != c.file || string(r.Body) != c.body {
+			t.Errorf("%s %s: %q %q, %v", c.name, c.version, r.Name, r.Body, err)
+		}
+	}
+	for _, c := range []struct{ name, version string }{{"acme-bare", "1.0.0"}, {"acme-core", "9.9.9"}, {"acme-core", "not a version"}, {"acme-none", "1.0.0"}} {
+		if _, err := rs.Readme(ctx, c.name, c.version); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%s %s: %v, want not found", c.name, c.version, err)
+		}
+	}
+	// A description is one text: nothing lies beside it.
+	if _, _, err := rs.ReadmeFile(ctx, "acme-core", "1.2.0", "docs/a.png"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("file: %v, want not found", err)
+	}
+}
+
+func TestReadmeOfGitRelease(t *testing.T) {
+	ctx := context.Background()
+	e := newGitEnv(t)
+	r := newRepo(t)
+	withReadme := strings.Replace(pyproject("acme-gitpkg", "1.0.0"), "[project]\n", "[project]\nreadme = \"README.md\"\n", 1)
+	r.write(map[string]string{"pyproject.toml": withReadme, "README.md": "# Git package\n", "acme_gitpkg/__init__.py": ""})
+	r.tag("v1.0.0")
+	g := e.source(t, nil, r.dir)
+	index(t, g)
+	rs := pyReadmes(t, NewCatalog([]Source{g}))
+	got, err := rs.Readme(ctx, "acme-gitpkg", "1.0.0")
+	if err != nil || got.Name != "README.md" || string(got.Body) != "# Git package\n" {
+		t.Errorf("readme = %q %q, %v", got.Name, got.Body, err)
+	}
+}

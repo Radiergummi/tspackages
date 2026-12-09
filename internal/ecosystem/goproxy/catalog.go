@@ -1,6 +1,7 @@
 package goproxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 
+	"github.com/radiergummi/tspackages/internal/gitmirror"
 	"github.com/radiergummi/tspackages/internal/lru"
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/web"
@@ -238,4 +241,47 @@ func (c *catalog) Version(ctx context.Context, name, version string) (web.Versio
 	}
 	out.Files = []web.File{zip, mod}
 	return out, nil
+}
+
+// pinned returns the mirror, commit and directory a stored tag version was
+// built from.
+func (c *catalog) pinned(name, version string) (*gitmirror.Mirror, versionRecord, error) {
+	s, err := c.find(name)
+	if err != nil {
+		return nil, versionRecord{}, err
+	}
+	rec, ok := s.idx.listed[verKey{s.path, version}]
+	m := s.g.mirrors[rec.Remote]
+	if !ok || !slices.Contains(s.versions, version) || m == nil {
+		return nil, versionRecord{}, fmt.Errorf("%w: %s@%s", resolve.ErrNotFound, name, version)
+	}
+	return m, rec, nil
+}
+
+// Readme returns the readme in the module's directory at the commit its
+// version was built from.
+func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme, error) {
+	m, rec, err := c.pinned(name, version)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	file, body, err := readme.FromCommit(ctx, m, rec.Commit, rec.Dir)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	return web.Readme{Name: file, Body: body}, nil
+}
+
+// ReadmeFile returns a file in the module's directory at the commit its
+// version was built from.
+func (c *catalog) ReadmeFile(ctx context.Context, name, version, p string) (io.ReadCloser, int64, error) {
+	m, rec, err := c.pinned(name, version)
+	if err != nil {
+		return nil, 0, err
+	}
+	body, err := readme.FileFromCommit(ctx, m, rec.Commit, rec.Dir, p)
+	if err != nil {
+		return nil, 0, err
+	}
+	return io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
 }

@@ -544,18 +544,65 @@ func (c *catalog) Package(ctx context.Context, name string) (web.Package, error)
 	return out, nil
 }
 
-func (c *catalog) Version(ctx context.Context, name, version string) (web.Version, error) {
+// filesOf returns a project and the files of its version.
+func (c *catalog) filesOf(ctx context.Context, name, version string) (catProject, []catFile, error) {
 	want, err := ParseVersion(version)
 	if err != nil {
-		return web.Version{}, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
+		return catProject{}, nil, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
 	}
 	p, err := c.find(ctx, name)
 	if err != nil {
-		return web.Version{}, err
+		return catProject{}, nil, err
 	}
 	files := p.of(want)
 	if len(files) == 0 {
-		return web.Version{}, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
+		return catProject{}, nil, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
+	}
+	return p, files, nil
+}
+
+// Readme returns a version's long description: the body of the core
+// metadata that describes it, named after its content type. That is the
+// readme the package was built with.
+func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme, error) {
+	p, files, err := c.filesOf(ctx, name, version)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	raw, err := c.rawMetadata(ctx, p, described(files))
+	if err != nil {
+		return web.Readme{}, err
+	}
+	r := bufio.NewReader(bytes.NewReader(raw))
+	h, err := textproto.NewReader(r).ReadMIMEHeader()
+	if err != nil && !errors.Is(err, io.EOF) {
+		return web.Readme{}, fmt.Errorf("%w: %s %s: unreadable metadata", resolve.ErrNotFound, name, version)
+	}
+	body, _ := io.ReadAll(r)
+	body = bytes.TrimLeft(body, "\r\n")
+	if len(bytes.TrimSpace(body)) == 0 {
+		return web.Readme{}, fmt.Errorf("%w: %s %s has no description", resolve.ErrNotFound, name, version)
+	}
+	file := "README.txt"
+	switch kind, _, _ := strings.Cut(h.Get("Description-Content-Type"), ";"); strings.ToLower(strings.TrimSpace(kind)) {
+	case "text/markdown":
+		file = "README.md"
+	case "text/x-rst":
+		file = "README.rst"
+	}
+	return web.Readme{Name: file, Body: body}, nil
+}
+
+// ReadmeFile finds nothing: a description is one text, with no files
+// beside it.
+func (c *catalog) ReadmeFile(_ context.Context, name, version, p string) (io.ReadCloser, int64, error) {
+	return nil, 0, fmt.Errorf("%w: %s %s: %s", resolve.ErrNotFound, name, version, p)
+}
+
+func (c *catalog) Version(ctx context.Context, name, version string) (web.Version, error) {
+	p, files, err := c.filesOf(ctx, name, version)
+	if err != nil {
+		return web.Version{}, err
 	}
 	shown := described(files)
 	info := c.metadata(ctx, p, shown)
