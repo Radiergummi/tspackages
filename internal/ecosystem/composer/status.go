@@ -17,6 +17,7 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 		Ecosystem: "composer",
 		Title:     "Composer",
 		Match:     Match,
+		Use:       Use,
 		Client:    "Composer",
 		Noun:      "package",
 		Language:  "PHP",

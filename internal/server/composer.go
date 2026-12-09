@@ -75,5 +75,6 @@ func buildComposer(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return ""
 		})
+	b.section.Catalog = composer.NewCatalog(sources)
 	return b, nil
 }
