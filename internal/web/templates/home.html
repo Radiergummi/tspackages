@@ -1,0 +1,16 @@
+{{define "content"}}<h1>Packages</h1>
+<p class="lede">{{if .Data.Total}}{{plural .Data.Total "private package"}} you can read on {{.Host}}.{{else}}No private packages you can read on {{.Host}}. <a href="/access">See what this device may read.</a>{{end}}</p>
+{{template "searchform" dict "Query" "" "Ecosystem" ""}}
+{{if .Failing}}<p class="notice">{{template "icon" "triangle-alert"}}<span>A source of this registry is failing, so some packages may be missing or out of date. <a href="/status">See the status page</a></span></p>
+{{end}}<div id="results">
+{{range .Data.Ecosystems}}<section class="eco" aria-labelledby="eco-{{.Name}}">
+<div class="eco-head">
+<h2 id="eco-{{.Name}}">{{.Title}}</h2>
+{{if .Count}}<span class="count">{{plural .Count .Noun}}</span>
+{{end}}<a href="/setup/{{.Name}}">Set up {{.Client}}</a>
+</div>
+{{if .Rows}}{{template "pkglist" .Rows}}{{if gt .Count (len .Rows)}}<a class="more" href="/packages/{{.Name}}">All {{.Count}} {{.Title}} {{.Noun}}s</a>
+{{end}}{{else}}<p class="muted">No {{.Title}} {{.Noun}}s you can read.</p>
+{{end}}</section>
+{{end}}</div>
+{{end}}

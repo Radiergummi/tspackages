@@ -70,7 +70,9 @@ func New(o Options) *Web {
 
 // Mount registers the routes on mux.
 func (w *Web) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("GET /{$}", w.page(w.root))
+	mux.HandleFunc("GET /{$}", w.page(w.home))
+	mux.HandleFunc("GET /search", w.page(w.search))
+	mux.HandleFunc("GET /packages/{eco}", w.page(w.packages))
 	mux.HandleFunc("GET /status", w.page(w.status))
 	mux.HandleFunc("GET /access", w.page(w.access))
 	mux.HandleFunc("GET /setup", w.page(w.setupIndex))
@@ -168,9 +170,4 @@ func (w *Web) status(rw http.ResponseWriter, r *http.Request, caller identity.Ca
 // hasAnyRule reports whether the rules hold at least one read or write entry.
 func hasAnyRule(rules []authz.Rule) bool {
 	return slices.ContainsFunc(rules, func(r authz.Rule) bool { return len(r.Read)+len(r.Write) > 0 })
-}
-
-// root leads to the setup guides: the start page has nothing of its own.
-func (w *Web) root(rw http.ResponseWriter, r *http.Request, _ identity.Caller) {
-	http.Redirect(rw, r, "/setup", http.StatusSeeOther)
 }

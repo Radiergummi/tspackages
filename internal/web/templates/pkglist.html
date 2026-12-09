@@ -1,0 +1,12 @@
+{{define "pkglist"}}<ul class="pkgs">
+{{range .}}<li><span class="what"><a class="name" href="{{.URL}}">{{.Name}}</a>{{if .In}} <span class="in">{{.In}}</span>{{end}}{{if .Withheld}} <span class="flag">not served</span>{{end}}</span>{{if .Latest}}<span class="ver">{{.Latest}}</span>{{end}}{{if .When}}<time class="when" datetime="{{.ISO}}">{{.When}}</time>{{end}}{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}</li>
+{{end}}</ul>
+{{end}}
+{{define "pager"}}{{if or .Prev .Next}}<nav class="pager" aria-label="Pages">{{if .Prev}}<a rel="prev" href="{{.Prev}}">Previous</a>{{end}}{{if .Next}}<a rel="next" href="{{.Next}}">Next</a>{{end}}</nav>
+{{end}}{{end}}
+{{define "searchform"}}<form class="search" role="search" action="/search" method="get">
+<span class="field">{{template "icon" "search"}}<input type="search" name="q" value="{{.Query}}" aria-label="Search packages" autocomplete="off" maxlength="100"></span>
+{{if .Ecosystem}}<input type="hidden" name="eco" value="{{.Ecosystem}}">
+{{end}}<button class="btn" type="submit">Search</button>
+</form>
+{{end}}

@@ -242,3 +242,8 @@ pre code :is(.nt, .na, .nc, .nf, .nv, .nb) { color: var(--hl-name); }
 .guides .card-title { font-size: 1.0625rem; }
 .guides .lang { color: var(--muted); font-size: 0.875rem; }
 .guides .card-text { padding-left: 0; }
+
+.pkgs .what { grid-column: 1; min-width: 0; }
+.pkgs .in { color: var(--muted); font-size: 0.875rem; margin-left: 0.375rem; }
+.pager { display: flex; gap: 1.5rem; margin-top: 1.5rem; }
+#count { color: var(--muted); margin: 0 0 0.5rem; }

@@ -1,0 +1,6 @@
+{{define "content"}}<h1>{{.Data.Title}} {{.Data.Noun}}s</h1>
+<p class="lede">{{if .Data.Count}}{{plural .Data.Count .Data.Noun}} you can read. <a href="/setup/{{.Data.Ecosystem}}">Set up {{.Data.Client}}</a>{{else}}No {{.Data.Title}} {{.Data.Noun}}s you can read. <a href="/access">See what this device may read.</a>{{end}}</p>
+{{template "searchform" dict "Query" "" "Ecosystem" .Data.Ecosystem}}
+<div id="results">
+{{if .Data.Rows}}{{template "pkglist" .Data.Rows}}{{template "pager" .Data.Pager}}{{end}}</div>
+{{end}}

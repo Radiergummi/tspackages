@@ -28,10 +28,31 @@ func previewWeb() *web.Web {
 			{Name: "hosted", Ecosystem: "npm", OK: false, Detail: "store unreachable"},
 		}},
 		Sections: []web.Section{
-			composer.StatusSection(nil, nil, nil), pypi.StatusSection(nil, nil), npm.StatusSection(nil), maven.StatusSection(nil),
+			withCatalog(composer.StatusSection(nil, nil, nil), previewComposer), pypi.StatusSection(nil, nil),
+			withCatalog(npm.StatusSection(nil), previewNPM), maven.StatusSection(nil),
 		},
 	})
 }
+
+func withCatalog(s web.Section, c web.Catalog) web.Section {
+	s.Catalog = c
+	return s
+}
+
+func ago(d time.Duration) time.Time { return time.Now().Add(-d) }
+
+var previewComposer = &fakeCatalog{pkgs: []web.Package{
+	{Name: "acme/schema", Description: "Shared schema definitions for Acme services.", Latest: "2.4.1", Updated: ago(3 * 24 * time.Hour), Source: "repos", SourceType: "git"},
+	{Name: "acme/webhooks", Description: "Signed webhook delivery and verification.", Latest: "1.2.0", Updated: ago(15 * 24 * time.Hour), Source: "repos", SourceType: "git"},
+	{Name: "acme/laravel-audit", Description: "Audit log middleware for Laravel applications.", Latest: "0.9.3", Updated: ago(50 * 24 * time.Hour), Source: "hosted", SourceType: "storage"},
+	{Name: "acme/twice", Withheld: "declared by several remotes"},
+}}
+
+var previewNPM = &fakeCatalog{pkgs: []web.Package{
+	{Name: "@acme/ui", Description: "Vue components and design tokens.", Latest: "5.1.0", Updated: ago(20 * time.Hour), Keywords: []string{"vue", "schema"}},
+	{Name: "@acme/eslint-config", Description: "Lint rules shared by the front-end repositories.", Latest: "3.0.2", Updated: ago(5 * 24 * time.Hour)},
+	{Name: "@acme/api-client", Latest: "2.8.0"},
+}}
 
 // TestPreview serves the pages with fake data for a browser. It runs only
 // when TSP_WEB_PREVIEW holds a listen address:
@@ -43,7 +64,9 @@ func TestPreview(t *testing.T) {
 		t.Skip("TSP_WEB_PREVIEW is not set")
 	}
 	mux := http.NewServeMux()
-	previewWeb().Mount(mux)
+	w := previewWeb()
+	w.Mount(mux)
+	w.Refresh(t.Context())
 	caller := reader()
 	caller.NodeName = "preview"
 	ln, err := net.Listen("tcp", addr)

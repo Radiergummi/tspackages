@@ -132,7 +132,7 @@ func TestPagesNeverCallHealth(t *testing.T) {
 		t.Fatal("the refresh did not collect health")
 	}
 	c := readerOf("*")
-	for _, p := range []string{"/setup", "/setup/composer", "/access"} {
+	for _, p := range []string{"/", "/packages/composer", "/search?q=x", "/setup", "/setup/composer", "/access"} {
 		rec := serve(t, w, p, &c)
 		if rec.Code != 200 {
 			t.Fatalf("%s: code %d", p, rec.Code)
