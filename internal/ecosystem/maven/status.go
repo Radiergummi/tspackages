@@ -23,8 +23,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 		Guide: []web.Step{
 			{
 				Title: "Point Maven or Gradle at this registry",
-				Intro: template.HTML("The registry has to be the only repository: both clients try the next repository after a 403. " +
-					"No <code>&lt;server&gt;</code> entry and no <code>credentials</code> block is needed. In Maven the mirror covers everything, and the profile enables snapshots on it."),
+				Intro: template.HTML("The registry has to be the only repository: both clients try the next repository after a 403. No <code>&lt;server&gt;</code> entry and no <code>credentials</code> block is needed. In Maven the mirror covers everything, and the profile enables snapshots on it."),
 				Code: []web.Code{
 					{Label: "Maven", File: "~/.m2/settings.xml", Text: "<settings>\n" +
 						"  <mirrors>\n" +

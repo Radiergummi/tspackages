@@ -61,7 +61,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/pins` (TOFU tag pins), `internal/records` (provenance + audit),
   `internal/digest`, `internal/archive` (safe zip inspection),
   `internal/workdir` (private dirs + instance lock), `internal/metrics`,
-  `internal/web` (status page, /healthz, /readyz, /metrics).
+  `internal/web` (the web interface: start page, setup guides at
+  /setup, /access, the status page at /status, embedded assets; and
+  /healthz, /readyz, /metrics).
 - `internal/relay` — one upstream fetch per artifact, streamed to every
   waiting client from a temp file, cached only after its digest matched.
 - `internal/flight` — per-key single-flight shared by the ecosystems.

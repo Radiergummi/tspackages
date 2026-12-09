@@ -80,3 +80,17 @@ func TestHeaderShowsTagsForTaggedNode(t *testing.T) {
 		t.Error("header does not show the tagged node's identity")
 	}
 }
+
+// The script announces what it changed through the live region and builds
+// its buttons from the icon templates; without them it has nothing to show.
+func TestLayoutCarriesWhatTheScriptNeeds(t *testing.T) {
+	body := serve(t, newWeb(nil), "/status", reader()).Body.String()
+	for _, want := range []string{
+		`<div id="live" class="skip" aria-live="polite"></div>`,
+		`<template id="icon-copy"><svg`, `<template id="icon-check"><svg`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}

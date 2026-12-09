@@ -155,11 +155,10 @@ func goSection(noSumDB string, gitSrcs []*goproxy.GitSource) web.Section {
 	}
 	code += "go env -u GOPRIVATE GONOPROXY"
 	env := "GOPROXY=https://{{host}}/go"
-	pointIntro := template.HTML("Use the registry as the only <code>GOPROXY</code> entry, without <code>,direct</code>: a 404 for a private module would fall through to the version control host. " +
-		"Unset <code>GOPRIVATE</code> and <code>GONOPROXY</code>, which would send private modules past the registry.")
+	pointIntro := template.HTML("Use the registry as the only <code>GOPROXY</code> entry, without <code>,direct</code>: a 404 for a private module would fall through to the version control host. Unset <code>GOPRIVATE</code> and <code>GONOPROXY</code>, which would send private modules past the registry.")
 	if noSumDB != "" {
 		env += "\nGONOSUMDB=" + noSumDB
-		pointIntro += template.HTML(" <code>GONOSUMDB</code> lists the private module paths: their checksums are never asked of sum.golang.org.")
+		pointIntro += " <code>GONOSUMDB</code> lists the private module paths: their checksums are never asked of sum.golang.org."
 	}
 	refusals := func(moved bool) []goproxy.Refusal {
 		var out []goproxy.Refusal

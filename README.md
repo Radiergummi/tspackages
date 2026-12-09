@@ -375,7 +375,26 @@ without a header naming a caller isn't served. The tailnet policy must define
 the Service with `tcp:443` and approve the node's tag as its host; see
 [docs/operations.md](docs/operations.md#serving-a-tailscale-service).
 
+## Web interface
+
+Open `https://registry.<tailnet>.ts.net/` in a browser on a tailnet device
+that has at least one rule:
+
+- `/setup/<ecosystem>` is a step-by-step guide per configured ecosystem,
+  with this registry's host filled in: point the client at the registry,
+  add a package, publish one, use it in CI.
+- `/access` shows who the registry takes the device for and which names it
+  may read and publish.
+- `/status` shows each source's health and what the registry noticed:
+  moved tags, name conflicts, upstream files that changed.
+
+The pages work without JavaScript. With it, code blocks get a copy button
+and guides remember which client you use.
+
 ## Client setup
+
+The setup guides in the web interface show the same configuration with the
+registry's host filled in.
 
 ### Composer
 
@@ -445,7 +464,7 @@ already published under another spelling.
 
 ```sh
 go env -w GOPROXY=https://registry.<tailnet>.ts.net/go
-go env -w GONOSUMDB=github.com/acme      # the status page prints the value
+go env -w GONOSUMDB=github.com/acme      # /setup/go prints the value
 go env -u GOPRIVATE GONOPROXY
 ```
 
@@ -453,7 +472,7 @@ go env -u GOPRIVATE GONOPROXY
   `404` for a private module would fall through to VCS after `,direct`, and
   after `|` every error would.
 - `GONOSUMDB` lists the `git` sources' claims and module paths; copy the
-  value from the status page. Without it, the go command's checksum lookup
+  value from the setup guide at `/setup/go`. Without it, the go command's checksum lookup
   for a private module answers `404` with `is private: add it to GONOSUMDB`,
   and the download fails. Private paths never reach sum.golang.org.
 - Unset `GOPRIVATE`: it is the default for `GONOPROXY` and `GONOSUMDB`, and
@@ -501,8 +520,9 @@ repositories {
 ```
 
 Neither needs a `<server>` entry or a `credentials` block, for reading or
-deploying. The status page shows the full snippets, including SNAPSHOT
-consumers, `distributionManagement` and Gradle's `publishing`; see also
+deploying. The setup guide at `/setup/maven` has the full configuration,
+including SNAPSHOT consumers, `distributionManagement` and Gradle's
+`publishing`; see also
 [docs/operations.md](docs/operations.md#maven).
 
 ## Tailnet policy

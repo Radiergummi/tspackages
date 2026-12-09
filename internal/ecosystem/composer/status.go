@@ -36,9 +36,8 @@ func StatusSection(conflicts func() []Conflict, changed func() []ChangedDist, mo
 			},
 			{
 				Title: "Publish a package",
-				Intro: template.HTML("A package built from a git repository needs no upload: tag a commit. Otherwise upload a zip of the package. " +
-					"The version comes from the URL, the name must match the <code>composer.json</code> inside the zip, and a published version can't be replaced."),
-				Code: []web.Code{{Text: "curl -fT pkg.zip https://{{host}}/composer/upload/<vendor>/<name>/<version>"}},
+				Intro: template.HTML("A package built from a git repository needs no upload: tag a commit. Otherwise upload a zip of the package. The version comes from the URL, the name must match the <code>composer.json</code> inside the zip, and a published version can't be replaced."),
+				Code:  []web.Code{{Text: "curl -fT pkg.zip https://{{host}}/composer/upload/<vendor>/<name>/<version>"}},
 			},
 			{Title: "Use it in CI", Intro: web.CIIntro},
 		},

@@ -18,8 +18,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   gets `404` so private names never reach registry.npmjs.org. Each
   dist-tag move is audited before it's written, with an `attempt` ID that
   a `dist-tag-commit` record confirms once the write took effect. The
-  status page lists the `.npmrc` settings and upstream tarballs that
-  changed.
+  status page lists upstream tarballs that changed.
 - The relay verifies SHA-512 digests: npm tarballs from a `registry`
   source are checked against the declared `integrity` (SHA-512, or SHA-1
   for old versions that declare nothing else) before they are cached.
@@ -35,9 +34,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fetched once, as is a timestamped SNAPSHOT file's). Clients need one
   mirror and no `<server>` entry or `credentials`. Reading group-level
   `maven-metadata.xml` (a group's plugin list) needs a rule for the whole
-  group, `maven:<group>` or `maven:<group>:*`. The status page lists the
-  `settings.xml`, `distributionManagement` and Gradle settings, and
+  group, `maven:<group>` or `maven:<group>:*`. The status page lists
   upstream release and timestamped files that changed.
+- A web interface. `/` is the start page; `/setup/<ecosystem>` is a setup
+  guide per configured ecosystem, with the registry's host filled in:
+  point the client at the registry, add a package, publish one, use it in
+  CI. `/access` shows a device who the registry takes it for and which
+  names it may read and publish. Code blocks get a copy button, and guides
+  with several clients (npm and pnpm, pip and uv, Maven and Gradle)
+  remember the one you chose; everything works without JavaScript. Fonts,
+  icons, stylesheet and script are embedded in the binary.
+
+### Changed
+
+- The status page moved from `/` to `/status`. The client configuration it
+  showed is now in the setup guides.
+- Pages send a stricter `Content-Security-Policy` that allows only the
+  registry's own origin, with no inline script or style.
 
 ## [0.3.1] - 2026-12-09
 

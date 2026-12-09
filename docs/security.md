@@ -39,8 +39,9 @@ tailnet. Read this before you deploy.
   registry capabilities. Requests whose `WhoIs` fails are denied.
 - Being on the tailnet isn't enough: no matching capability means `403`.
 - Client `Authorization` headers are stripped and never forwarded.
-- `/`, `/readyz` and `/metrics` need at least one capability rule; only
-  `/healthz` answers any tailnet identity. Metrics carry source names, never
+- Every page of the web interface, `/readyz` and `/metrics` need at least
+  one capability rule; only `/healthz` and the pages' static assets answer
+  any tailnet identity. Metrics carry source names, never
   remote URLs, and the status page shows a git remote only to callers allowed
   to read the package that remote declares.
 - tspackages must see the original connection, so it can't sit behind
@@ -385,3 +386,25 @@ whole only up to their caps. The caps:
 | Signatures | deploys, upstream without `.sha1` | 64KiB |
 | Other files | deploys, upstream | `max_upload_bytes`, `max_artifact_bytes` |
 | Version ordering | generated metadata | versions of at most 156 bytes |
+
+## Web interface
+
+- The pages are for callers with at least one capability rule; anyone else
+  gets a `403` page that names the capability to grant. The stylesheet,
+  script and fonts under `/assets/` answer any tailnet identity, so that
+  page has its styles. They are the same files for everyone and hold
+  nothing about the registry's contents.
+- Every asset is embedded in the binary and served from the registry's own
+  origin. The pages load nothing from another origin.
+- Every page carries `Content-Security-Policy: default-src 'none'`, with
+  script, style, font and connection sources limited to the registry's own
+  origin, `form-action 'self'`, `base-uri 'none'` and
+  `frame-ancestors 'none'`. There is no inline script and no inline style,
+  so injected markup can't run either. Pages also send
+  `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`, and
+  are never cached (`private, no-store`).
+- The request's `Host` header is echoed into the setup guides' code blocks,
+  escaped. A caller who sends a false `Host` sees it in their own page
+  only.
+- `/access` shows a caller their own login or tags, device name and rules,
+  and those of no other caller.
