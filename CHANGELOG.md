@@ -15,7 +15,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The setup guide at `/setup/apt` walks through the client setup and shows
   the signing key's fingerprint; the status page lists upstream files that
   changed. Uploaded packages are listed in the web interface, with their
-  versions in the order `dpkg` sorts them, files, digests and dependencies.
+  versions in the order `dpkg` sorts them, files, digests, dependencies
+  and the extended description as the readme.
 
 ## [0.4.0] - 2026-12-09
 

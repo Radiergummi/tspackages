@@ -574,8 +574,9 @@ Uploads are spooled to disk before inspection. The caps:
   the file at the pinned commit (for a Go module in a directory, that
   directory); for uploaded Composer and npm versions, the file in the
   stored archive; for PyPI, the long description in the stored core
-  metadata, or in the sdist's `PKG-INFO` when none is stored. Maven and
-  apt have none. A readme is read from what the registry already holds and never
+  metadata, or in the sdist's `PKG-INFO` when none is stored; for apt, the
+  extended description in the stored file's control fields, shown as
+  plain text. Maven has none. A readme is read from what the registry already holds and never
   from the remote. While a mirror or the commit in it is gone, a version
   built from git shows no readme.
 - Readme images: a relative one is served by the registry from the same

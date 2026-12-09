@@ -176,3 +176,31 @@ func TestCatalogFirstSourceDescribes(t *testing.T) {
 		t.Errorf("the second source's version: err = %v", err)
 	}
 }
+
+// A version's readme is its extended description as text: one leading space
+// removed, " ." a blank line, indented lines kept verbatim. A description of
+// one line has none.
+func TestCatalogReadme(t *testing.T) {
+	ctx := context.Background()
+	e := newStEnv(t, fsDriver(t))
+	e.uploadControl(t, "Package: acme-tool\nVersion: 1.0\nArchitecture: all\nMaintainer: A <a@example.com>\n"+
+		"Description: Acme tool\n Does acme things,\n\tin two lines.\n .\n Usage:\n   acme-tool --all\n")
+	e.uploadControl(t, "Package: acme-lib\nVersion: 1.0\nArchitecture: all\nMaintainer: A <a@example.com>\nDescription: Acme lib\n")
+	cat := NewCatalog([]Source{e.src}).(web.Readmes)
+
+	rd, err := cat.Readme(ctx, "acme-tool", "1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Does acme things,\nin two lines.\n\nUsage:\n  acme-tool --all\n"; string(rd.Body) != want || rd.Name != "README.txt" || !rd.Detached {
+		t.Errorf("readme = %q %q detached %v, want body %q", rd.Name, rd.Body, rd.Detached, want)
+	}
+	for _, miss := range [][2]string{{"acme-lib", "1.0"}, {"acme-tool", "2.0"}, {"acme-none", "1.0"}} {
+		if _, err := cat.Readme(ctx, miss[0], miss[1]); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%v: err = %v, want ErrNotFound", miss, err)
+		}
+	}
+	if _, _, err := cat.ReadmeFile(ctx, "acme-tool", "1.0", "logo.png"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("readme file: err = %v", err)
+	}
+}

@@ -3,6 +3,7 @@ package apt
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -186,6 +187,53 @@ func (c *catalog) Version(ctx context.Context, name, version string) (web.Versio
 		out.Files = append(out.Files, web.File{Name: f.deb.FileName(), Size: f.size, Digests: []web.Digest{{Label: "sha256", Value: f.sha256}}})
 	}
 	return out, nil
+}
+
+// Readme returns a version's extended description, the lines of the
+// Description field after the synopsis, as text. That is how apt shows it.
+func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme, error) {
+	_, files, err := c.find(ctx, name)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	versions := byVersion(files)
+	i := slices.IndexFunc(versions, func(v []catFile) bool { return v[0].deb.Version == version })
+	if i < 0 {
+		return web.Readme{}, fmt.Errorf("%w: %s %s", resolve.ErrNotFound, name, version)
+	}
+	d, _ := versions[i][0].fields.Get("Description")
+	body := extendedDescription(d)
+	if strings.TrimSpace(body) == "" {
+		return web.Readme{}, fmt.Errorf("%w: %s %s has no extended description", resolve.ErrNotFound, name, version)
+	}
+	return web.Readme{Name: "README.txt", Body: []byte(body), Detached: true}, nil
+}
+
+// ReadmeFile finds nothing: a description is one text, with no files
+// beside it.
+func (c *catalog) ReadmeFile(_ context.Context, name, version, p string) (io.ReadCloser, int64, error) {
+	return nil, 0, fmt.Errorf("%w: %s %s: %s", resolve.ErrNotFound, name, version, p)
+}
+
+// extendedDescription decodes the lines after a Description's synopsis
+// (Debian Policy 5.6.13): each loses its leading space or tab, " ." is a blank
+// line, and a line indented further keeps the rest of its indentation.
+func extendedDescription(d string) string {
+	_, rest, ok := strings.Cut(d, "\n")
+	if !ok {
+		return ""
+	}
+	var b strings.Builder
+	for line := range strings.SplitSeq(rest, "\n") {
+		if line != "" && (line[0] == ' ' || line[0] == '\t') {
+			line = line[1:]
+		}
+		if line == "." {
+			line = ""
+		}
+		b.WriteString(strings.TrimRight(line, " \t") + "\n")
+	}
+	return b.String()
 }
 
 // byVersion groups files by version, highest first; each group is ordered
