@@ -63,7 +63,11 @@ func FileFromZip(zr *zip.Reader, root, p string) ([]byte, error) {
 		return nil, missing
 	}
 	full := path.Join(root, p)
-	f, ok := zipFiles(zr, strings.TrimPrefix(path.Dir(full), "."))[path.Base(full)]
+	dir := path.Dir(full)
+	if dir == "." {
+		dir = ""
+	}
+	f, ok := zipFiles(zr, dir)[path.Base(full)]
 	if !ok || f.UncompressedSize64 > MaxImageBytes {
 		return nil, missing
 	}

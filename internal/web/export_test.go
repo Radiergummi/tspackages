@@ -19,3 +19,7 @@ const CSP = contentSecurityPolicy
 func (w *Web) Readable(c identity.Caller, eco string) []Summary { return w.readable(c, eco) }
 func (w *Web) Failing(c identity.Caller) bool                   { return w.failing(c) }
 func (w *Web) Loaded() bool                                     { return w.loaded() }
+
+// SetRenderBudget lets external tests shorten how long a page waits for a
+// readme to render.
+func (w *Web) SetRenderBudget(d time.Duration) { w.renderBudget = d }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -309,11 +310,12 @@ func TestReadmeNoneAndMirrorLost(t *testing.T) {
 	if _, err := rs.Readme(ctx, modP, "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
 		t.Errorf("a module without a readme: %v", err)
 	}
-	// The version stays served when the mirror is gone; it has no readme then.
+	// The version stays served when the mirror is gone. Its readme can't be
+	// read then, which is not the same as having none: the mirror comes back.
 	if err := os.RemoveAll(g.mirrors[e.remote].Dir()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rs.Readme(ctx, modP, "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
-		t.Errorf("a lost mirror: %v, want not found", err)
+	if _, err := rs.Readme(ctx, modP, "v1.0.0"); !errors.Is(err, readme.ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a lost mirror: %v, want unavailable", err)
 	}
 }

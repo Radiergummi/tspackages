@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -77,5 +79,36 @@ func TestFileFromTarGzIsConfined(t *testing.T) {
 		if _, err := FileFromTarGz(bytes.NewReader(tgz), tarLimits, "package", p); !errors.Is(err, resolve.ErrNotFound) {
 			t.Errorf("%q: %v, want not found", p, err)
 		}
+	}
+}
+
+// errAfter fails once n bytes have been read from it.
+type errAfter struct {
+	r io.Reader
+	n int
+}
+
+func (e *errAfter) Read(p []byte) (int, error) {
+	if e.n <= 0 {
+		return 0, errors.New("read past the file that was asked for")
+	}
+	if len(p) > e.n {
+		p = p[:e.n]
+	}
+	n, err := e.r.Read(p)
+	e.n -= n
+	return n, err
+}
+
+// A file is found without inflating what follows it in the archive.
+func TestFileFromTarGzStopsAtTheFile(t *testing.T) {
+	rest := make([]byte, 4<<20)
+	if _, err := rand.Read(rest); err != nil {
+		t.Fatal(err)
+	}
+	tgz := tgzOf(t, []string{"package/a.png", "package/rest.bin"}, map[string]string{"package/a.png": "png", "package/rest.bin": string(rest)})
+	body, err := FileFromTarGz(&errAfter{r: bytes.NewReader(tgz), n: 256 << 10}, tarLimits, "package", "a.png")
+	if err != nil || string(body) != "png" {
+		t.Errorf("file = %q, %v", body, err)
 	}
 }

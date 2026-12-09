@@ -77,11 +77,28 @@ func TestFromCommitNone(t *testing.T) {
 	if name, _, err := FromCommit(ctx, m, commit, ""); !errors.Is(err, resolve.ErrNotFound) {
 		t.Errorf("got %q, %v; want not found", name, err)
 	}
-	if _, _, err := FromCommit(ctx, m, strings.Repeat("0", 40), ""); !errors.Is(err, resolve.ErrNotFound) {
-		t.Errorf("a commit the mirror lacks: %v", err)
-	}
 	if _, _, err := FromCommit(ctx, m, commit, "missing/dir"); !errors.Is(err, resolve.ErrNotFound) {
 		t.Errorf("a missing directory: %v", err)
+	}
+}
+
+// A commit or a mirror that is gone may come back: that is no definite
+// miss, which a caller would remember.
+func TestFromCommitWithoutTheCommitIsUnavailable(t *testing.T) {
+	ctx := context.Background()
+	m, commit := repoWith(t, map[string]string{"README.md": "# r", "a.png": "png"})
+	gone := strings.Repeat("0", 40)
+	if _, _, err := FromCommit(ctx, m, gone, ""); !errors.Is(err, ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a commit the mirror lacks: %v", err)
+	}
+	if _, err := FileFromCommit(ctx, m, gone, "", "a.png"); !errors.Is(err, ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a file at a commit the mirror lacks: %v", err)
+	}
+	if err := os.RemoveAll(m.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := FromCommit(ctx, m, commit, ""); !errors.Is(err, ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a lost mirror: %v", err)
 	}
 }
 
@@ -106,7 +123,10 @@ func TestFileFromCommitIsConfined(t *testing.T) {
 	if body, err := FileFromCommit(ctx, m, commit, "", "top.png"); err != nil || string(body) != "png-top" {
 		t.Errorf("a file at the root: %q, %v", body, err)
 	}
-	for _, p := range []string{"../b/secret.png", "../../top.png", "/top.png", "img/../../b/secret.png", "link.png", "big.png", "img", "missing.png", "", "img/x.png\n"} {
+	if _, err := FileFromCommit(ctx, m, commit, "", "-x/a.png"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a path git would read as an option: %v, want not found", err)
+	}
+	for _, p := range []string{"../b/secret.png", "../../top.png", "/top.png", "img/../../b/secret.png", "link.png", "big.png", "img", "missing.png", "", "img/x.png\n", "link.png/x", "README.md/x"} {
 		if body, err := FileFromCommit(ctx, m, commit, "packages/a", p); !errors.Is(err, resolve.ErrNotFound) {
 			t.Errorf("%q: %q, %v; want not found", p, body, err)
 		}

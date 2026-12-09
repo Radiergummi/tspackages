@@ -36,46 +36,43 @@ func Pick(names []string) (string, bool) {
 // symlinkMode is git's mode of a symbolic link.
 const symlinkMode = "120000"
 
-// regular lists the regular files directly in dir at commit, by base name.
-// A lost mirror, a commit the mirror lacks and a directory the commit lacks
-// have none.
-func regular(ctx context.Context, m *gitmirror.Mirror, commit, dir string) (map[string]bool, error) {
+// ErrUnavailable is returned when a readme can't be looked for: the mirror,
+// or the commit in it, is gone. Neither is a definite miss, since a mirror is
+// cloned again.
+var ErrUnavailable = errors.New("readme: the commit is not in the mirror")
+
+// present reports whether commit can be read from m.
+func present(ctx context.Context, m *gitmirror.Mirror, commit string) error {
 	// Versions stay served when the mirror or their commit in it is gone;
-	// they just have no readme then.
+	// their readme just can't be read then.
 	if _, err := os.Stat(m.Dir()); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return ErrUnavailable
 	}
-	if has, err := m.HasCommit(ctx, commit); err != nil || !has {
-		return nil, err
+	has, err := m.HasCommit(ctx, commit)
+	if err == nil && !has {
+		err = ErrUnavailable
 	}
-	entries, err := m.ListTree(ctx, commit, dir)
-	if err != nil {
-		if errors.Is(err, resolve.ErrNotFound) || errors.Is(err, gitmirror.ErrNoCommit) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	out := map[string]bool{}
-	for _, e := range entries {
-		if d := path.Dir(e.Path); (d == dir || (dir == "" && d == ".")) && e.Type == "blob" && e.Mode != symlinkMode {
-			out[path.Base(e.Path)] = true
-		}
-	}
-	return out, nil
+	return err
 }
 
 // FromCommit reads the readme in dir ("" is the repository's root) at
 // commit: its file name and its content, at most MaxBytes+1 bytes of it, so
 // that Render can say when it is too large. Without one, the error wraps
-// resolve.ErrNotFound. A symlink is no readme.
+// resolve.ErrNotFound; without the commit, it is ErrUnavailable. A symlink
+// is no readme.
 func FromCommit(ctx context.Context, m *gitmirror.Mirror, commit, dir string) (name string, body []byte, err error) {
-	files, err := regular(ctx, m, commit, dir)
+	if err := present(ctx, m, commit); err != nil {
+		return "", nil, err
+	}
+	entries, err := m.ListDir(ctx, commit, dir)
 	if err != nil {
 		return "", nil, err
 	}
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
+	var names []string
+	for _, e := range entries {
+		if e.Type == "blob" && e.Mode != symlinkMode {
+			names = append(names, path.Base(e.Path))
+		}
 	}
 	slices.Sort(names)
 	name, ok := Pick(names)
@@ -88,24 +85,24 @@ func FromCommit(ctx context.Context, m *gitmirror.Mirror, commit, dir string) (n
 
 // FileFromCommit reads the regular file at p, a path relative to dir, at
 // commit. A path that leaves dir, a symlink, a directory, a missing file
-// and a file over MaxImageBytes all wrap resolve.ErrNotFound.
+// and a file over MaxImageBytes all wrap resolve.ErrNotFound; without the
+// commit, the error is ErrUnavailable.
 func FileFromCommit(ctx context.Context, m *gitmirror.Mirror, commit, dir, p string) ([]byte, error) {
 	missing := fmt.Errorf("%w: %s", resolve.ErrNotFound, p)
-	if p == "" || path.Clean("/"+p) != "/"+p || strings.ContainsAny(p, "\x00\n\r") {
+	full := path.Join(dir, p)
+	// A leading "-" is what git would read as an option; no file is asked
+	// for that way.
+	if p == "" || path.Clean("/"+p) != "/"+p || strings.ContainsAny(p, "\x00\n\r") || strings.HasPrefix(full, "-") {
 		return nil, missing
 	}
-	full := path.Join(dir, p)
-	files, err := regular(ctx, m, commit, path.Dir(full))
+	if err := present(ctx, m, commit); err != nil {
+		return nil, err
+	}
+	e, ok, err := m.Entry(ctx, commit, full)
 	if err != nil {
 		return nil, err
 	}
-	// path.Dir of a file at the root is ".", which regular reads as "".
-	if path.Dir(full) == "." {
-		if files, err = regular(ctx, m, commit, ""); err != nil {
-			return nil, err
-		}
-	}
-	if !files[path.Base(full)] {
+	if !ok || e.Type != "blob" || e.Mode == symlinkMode {
 		return nil, missing
 	}
 	body, err := m.ReadFileMax(ctx, commit, full, MaxImageBytes)

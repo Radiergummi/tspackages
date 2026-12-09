@@ -223,3 +223,30 @@ func TestRenderShiftsHeadings(t *testing.T) {
 		t.Errorf("without a top heading the levels should stay:\n%s", got)
 	}
 }
+
+// A small readme must not render into a huge page, or for long.
+func TestRenderBoundsWhatASmallReadmeCosts(t *testing.T) {
+	wideTable := "|" + strings.Repeat("a|", 1000) + "\n|" + strings.Repeat("-|", 1000) + "\n" + strings.Repeat("|a|\n", 3000)
+	references := "[a]: https://example.com/" + strings.Repeat("x", 16<<10) + "\n\n" + strings.Repeat("[a][a][a][a]\n", 3000)
+	for name, body := range map[string]string{"a wide table with many short rows": wideTable, "one long reference used often": references} {
+		start := time.Now()
+		got := render(body)
+		if len(got) > MaxOutputBytes+1024 {
+			t.Errorf("%s: %d bytes in, %d bytes out", name, len(body), len(got))
+		}
+		// Unbounded, these take minutes and gigabytes.
+		if d := time.Since(start); d > 20*time.Second {
+			t.Errorf("%s: rendering took %v", name, d)
+		}
+	}
+	if got := render(references); got != tooLarge {
+		t.Errorf("an output over the cap should be the sentence, got %d bytes", len(got))
+	}
+	// The table is shown as its text; an ordinary one is still a table.
+	if got := render(wideTable); strings.Contains(got, "<table") {
+		t.Error("a table of millions of cells was built")
+	}
+	if got := render("|a|b|\n|-|-|\n|1|2|\n"); !strings.Contains(got, "<table") {
+		t.Errorf("an ordinary table is not a table:\n%s", got)
+	}
+}

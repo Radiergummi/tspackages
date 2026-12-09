@@ -434,21 +434,37 @@ whole only up to their caps. The caps:
   and the block is then shown as plain text.
 - A package's page shows its readme, written by whoever can push to the
   repository or publish the package. Markdown is rendered and then reduced
-  to an allowlist (`internal/readme`): text structure, tables, links and
-  images, with no script, style, frame, form, `id`, event handler or
-  `javascript:` URL. A readme in another format is shown as plain text, as written. A readme
-  over 1MiB isn't rendered.
+  to an allowlist (`internal/readme`): text structure, tables, links,
+  images and the checkboxes of task lists, with no script, style, frame,
+  form, `id`, event handler or `javascript:` URL. A readme in another
+  format is shown as plain text, as written.
+- What a readme can cost is bounded, because a small Markdown file can
+  render to a page of hundreds of megabytes or take minutes to parse. A readme over
+  256KiB, or one that renders to more than 8MiB, isn't shown. A table
+  that would have more than 200,000 cells is shown as its text. Two
+  readmes render at a time, each once per version and content however
+  many callers ask, and a page waits two seconds for its readme: after
+  that it says the readme is still being rendered and shows it once it
+  is.
 - Where a readme comes from: for Composer and Go versions built from git,
   the file at the pinned commit (for a Go module in a directory, that
   directory); for uploaded Composer and npm versions, the file in the
   stored archive; for PyPI, the long description in the stored core
-  metadata. Maven has none. A readme is read from what the registry
-  already holds and never from the remote.
+  metadata, or in the sdist's `PKG-INFO` when none is stored. Maven has
+  none. A readme is read from what the registry already holds and never
+  from the remote. While a mirror or the commit in it is gone, a version
+  built from git shows no readme.
 - Readme images: a relative one is served by the registry from the same
-  commit or archive, to callers allowed to read the package, only for
-  image file extensions, at most 5MiB, never through a symlink or out of
-  the package's directory, and with `Content-Security-Policy: default-src
-  'none'; sandbox`, so an SVG can't run script in the registry's origin.
+  commit or archive, to callers allowed to read the package, only when
+  the version's readme shows it, only for image file extensions, at most
+  5MiB, never through a symlink or out of the package's directory, and
+  with `Content-Security-Policy: default-src 'none'; sandbox`, so an SVG
+  can't run script in the registry's origin. Two are read at a time. For
+  a version built from git the directory is the repository's (for a Go
+  module in a directory, that directory) at the pinned commit, so a
+  readme can show an image that isn't in the version's archive: one
+  `export-ignore` leaves out, or one in a nested Go module. Whoever can
+  push to the repository decides that.
   An absolute `https` one is loaded by the reader's browser from its host,
   which then sees the reader's address (no `Referer`). That is the one
   thing a page loads from another origin, and `img-src` is the only

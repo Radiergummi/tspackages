@@ -6,6 +6,7 @@ package readme
 
 import (
 	"bytes"
+	"errors"
 	"html/template"
 	"net/url"
 	"path"
@@ -27,8 +28,19 @@ import (
 	"github.com/radiergummi/tspackages/internal/highlight"
 )
 
-// MaxBytes is the largest readme Render renders.
-const MaxBytes = 1 << 20
+// MaxBytes is the largest readme Render renders. Parsing Markdown takes
+// time quadratic in its size for some inputs; this keeps the worst case to
+// tens of seconds, which callers must not make a page wait for.
+const MaxBytes = 256 << 10
+
+// MaxOutputBytes is the most HTML a readme may render to: a reference used
+// often, or nested quotes, multiply a small file.
+const MaxOutputBytes = 8 << 20
+
+// maxTableCells is the most table cells a readme is parsed with. Every row
+// of a table is padded to its header's width, so a wide header and many
+// short rows make cells no byte of the file pays for.
+const maxTableCells = 200_000
 
 // Options rewrite relative references. A nil func, or one returning "",
 // drops the image or turns the link into plain text. The path they get is
@@ -49,8 +61,8 @@ const (
 
 // Render returns sanitised HTML for a readme. name decides the format:
 // ".md", ".markdown" or no extension is Markdown; anything else is shown as
-// preformatted text. A body over MaxBytes, or one that isn't UTF-8 text,
-// yields a sentence saying so.
+// preformatted text. A body over MaxBytes, one that renders to more than
+// MaxOutputBytes, or one that isn't UTF-8 text, yields a sentence saying so.
 func Render(name string, body []byte, o Options) template.HTML {
 	switch {
 	case len(body) == 0:
@@ -65,24 +77,66 @@ func Render(name string, body []byte, o Options) template.HTML {
 	default:
 		return template.HTML("<pre>" + template.HTMLEscapeString(string(body)) + "</pre>") //nolint:gosec // escaped on this line
 	}
-	var buf bytes.Buffer
-	if err := markdown.Convert(body, &buf); err != nil {
+	md := markdown
+	if tableCells(body) > maxTableCells {
+		md = markdownNoTables
+	}
+	out := &capped{}
+	if err := md.Convert(body, out); err != nil {
+		if out.over {
+			return tooLarge
+		}
 		return notText
 	}
 	// The allowlist is the gate; rewriting works on what passed it.
-	clean := policy.SanitizeBytes(buf.Bytes())
+	clean := policy.SanitizeBytes(out.buf.Bytes())
 	return template.HTML(rewrite(clean, o)) //nolint:gosec // sanitised by the allowlist policy above; rewrite only sets href, src and rel
 }
 
+// capped collects at most MaxOutputBytes and fails every write after.
+type capped struct {
+	buf  bytes.Buffer
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.over || c.buf.Len()+len(p) > MaxOutputBytes {
+		c.over = true
+		return 0, errors.New("readme: output over the cap")
+	}
+	return c.buf.Write(p)
+}
+
+// tableCells is an upper bound of the cells the tables in body parse to:
+// the widest line of cells times the lines that have any.
+func tableCells(body []byte) int {
+	widest, rows := 0, 0
+	for line := range bytes.SplitSeq(body, []byte("\n")) {
+		if n := bytes.Count(line, []byte("|")); n > 0 {
+			rows++
+			widest = max(widest, n+1)
+		}
+	}
+	return widest * rows
+}
+
 // markdown renders GitHub-flavoured Markdown. Raw HTML passes through to the
-// sanitiser, which is what decides what stays.
-var markdown = goldmark.New(
-	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(
-		goldhtml.WithUnsafe(),
-		renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100)),
-	),
+// sanitiser, which is what decides what stays. markdownNoTables is the same
+// without tables, which then show as their text.
+var (
+	markdown         = newMarkdown(extension.GFM)
+	markdownNoTables = newMarkdown(extension.Strikethrough, extension.Linkify, extension.TaskList)
 )
+
+func newMarkdown(ext ...goldmark.Extender) goldmark.Markdown {
+	return goldmark.New(
+		goldmark.WithExtensions(ext...),
+		goldmark.WithRendererOptions(
+			goldhtml.WithUnsafe(),
+			renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100)),
+		),
+	)
+}
 
 // codeRenderer renders fenced code blocks through the highlighter, which
 // colours a block only when its language is named and known.

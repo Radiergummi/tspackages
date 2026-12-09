@@ -1261,3 +1261,64 @@ func TestEnsureStoredRefsSkipsAbsent(t *testing.T) {
 		t.Errorf("HasCommit(absent) = %v, %v", ok, err)
 	}
 }
+
+func TestListDirAndEntry(t *testing.T) {
+	src := makeRepo(t)
+	write(t, src, "README.md", "# r")
+	write(t, src, "docs/a.png", "png")
+	write(t, src, "docs/deep/b.png", "png")
+	if err := os.Symlink("a.png", filepath.Join(src, "docs", "link.png")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, src, "add", ".")
+	testutil.Git(t, src, "commit", "-q", "-m", "two")
+	commit := testutil.Git(t, src, "rev-parse", "HEAD")
+	m := newMirror(t, src)
+	ctx := context.Background()
+
+	names := func(es []TreeEntry) []string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Type+" "+e.Path)
+		}
+		slices.Sort(out)
+		return out
+	}
+	root, err := m.ListDir(ctx, commit, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only what is directly in the directory: a subdirectory is one entry.
+	if got := names(root); !slices.Contains(got, "blob README.md") || !slices.Contains(got, "tree docs") || slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "/") }) {
+		t.Errorf("root = %v", got)
+	}
+	docs, err := m.ListDir(ctx, commit, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(docs); !slices.Equal(got, []string{"blob docs/a.png", "blob docs/link.png", "tree docs/deep"}) {
+		t.Errorf("docs = %v", got)
+	}
+	for _, dir := range []string{"missing", "README.md", "docs/a.png"} {
+		if es, err := m.ListDir(ctx, commit, dir); err != nil || len(es) != 0 {
+			t.Errorf("%q: %v, %v, want nothing", dir, es, err)
+		}
+	}
+	for p, want := range map[string]string{"README.md": "100644 blob", "docs/link.png": "120000 blob", "docs": "040000 tree", "docs/deep/b.png": "100644 blob"} {
+		e, ok, err := m.Entry(ctx, commit, p)
+		if err != nil || !ok || e.Mode+" "+e.Type != want || e.Path != p {
+			t.Errorf("%q: %+v, %v, %v, want %s", p, e, ok, err, want)
+		}
+	}
+	// A path through a symlink or a file, or one that isn't there, has no entry.
+	for _, p := range []string{"missing.png", "docs/link.png/x", "README.md/x", "doc"} {
+		if e, ok, err := m.Entry(ctx, commit, p); err != nil || ok {
+			t.Errorf("%q: %+v, %v, %v, want none", p, e, ok, err)
+		}
+	}
+	for _, p := range []string{"", "../x", "/etc/passwd", "-x", "a/../b"} {
+		if _, _, err := m.Entry(ctx, commit, p); err == nil {
+			t.Errorf("Entry(%q): no error", p)
+		}
+	}
+}

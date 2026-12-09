@@ -18,11 +18,15 @@ type readmeCatalog struct {
 	*fakeCatalog
 	readmes map[string]web.Readme // by name + "@" + version
 	files   map[string][]byte     // by name + "@" + version + ":" + path
+	failing error                 // returned by Readme when set
 	calls   struct{ readme, file atomic.Int64 }
 }
 
 func (r *readmeCatalog) Readme(_ context.Context, name, version string) (web.Readme, error) {
 	r.calls.readme.Add(1)
+	if r.failing != nil {
+		return web.Readme{}, r.failing
+	}
 	if rd, ok := r.readmes[name+"@"+version]; ok {
 		return rd, nil
 	}
@@ -43,7 +47,8 @@ func readmeWeb(t *testing.T) (*web.Web, *readmeCatalog) {
 	t.Helper()
 	cat := &readmeCatalog{fakeCatalog: schemaCatalog(),
 		readmes: map[string]web.Readme{
-			"acme/schema@2.4.1": {Name: "README.md", Body: []byte("# Schema\n\n![logo](img/a.png) ![evil](x.html) [guide](docs/guide.md)\n\n<script>alert(1)</script>\n")},
+			"acme/schema@2.4.1": {Name: "README.md", Body: []byte("# Schema\n\n![logo](img/a.png) ![evil](x.html) [guide](docs/guide.md)\n\n<script>alert(1)</script>\n\n" +
+				"![svg](img/a.svg) ![jpeg](img/b.JPEG) ![spaced](<a b/c d.png>) ![huge](huge.png) ![noext](noext) ![gone](img/missing.png)\n")},
 			"acme/schema@2.4.0": {Name: "README.md", Body: []byte("# Older\n")},
 			"acme/app@1.0.0":    {Name: "README.rst", Body: []byte("App\n===\n<b>")},
 		},
@@ -56,6 +61,8 @@ func readmeWeb(t *testing.T) (*web.Web, *readmeCatalog) {
 			"acme/schema@2.4.1:noext":       png,
 			"acme/schema@2.4.1:img/b.JPEG":  png,
 			"acme/schema@2.4.1:a b/c d.png": png,
+			// In the package, but not in its readme.
+			"acme/schema@2.4.1:img/unlisted.png": png,
 		},
 	}
 	sec := catalogSection("composer", cat)

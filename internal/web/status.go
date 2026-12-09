@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/radiergummi/tspackages/internal/authz"
 	"github.com/radiergummi/tspackages/internal/ecosystem"
@@ -39,8 +40,14 @@ type Web struct {
 	// catalogTimeout bounds one catalog's part of a refresh.
 	catalogTimeout time.Duration
 	snap           atomic.Pointer[snapshot]
-	// readmes holds rendered readmes by ecosystem, package and version.
-	readmes *lru.Cache[template.HTML]
+	// readmes holds rendered readmes by ecosystem, package, version and
+	// that version's content; readmeFiles the images each one shows.
+	readmes      *lru.Cache[template.HTML]
+	readmeFiles  *lru.Cache[map[string]bool]
+	rendering    singleflight.Group
+	renderSlot   chan struct{}
+	fileSlot     chan struct{}
+	renderBudget time.Duration
 
 	readyTimeout time.Duration
 }
@@ -70,6 +77,14 @@ func New(o Options) *Web {
 	w := &Web{hostname: o.Hostname, capability: o.Capability, eco: o.Ecosystems, sources: o.Sources, moved: o.Moved, sections: o.Sections,
 		ready: o.Ready, refresh: cmp.Or(o.RefreshInterval, 30*time.Second), catalogTimeout: cmp.Or(o.CatalogTimeout, 25*time.Second), readyTimeout: 5 * time.Second}
 	w.readmes = lru.New(32<<20, func(h template.HTML) int64 { return int64(len(h)) + 128 })
+	w.readmeFiles = lru.New(4<<20, func(files map[string]bool) int64 {
+		n := int64(128)
+		for f := range files {
+			n += int64(len(f)) + 48
+		}
+		return n
+	})
+	w.renderSlot, w.fileSlot, w.renderBudget = make(chan struct{}, renderSlots), make(chan struct{}, fileSlots), defaultRenderBudget
 	if w.moved == nil {
 		w.moved = func() []pins.MovedTag { return nil }
 	}

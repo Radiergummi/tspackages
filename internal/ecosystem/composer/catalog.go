@@ -453,7 +453,11 @@ func (f found) archiveOf(ctx context.Context, v Version) (*zip.Reader, string, e
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %s %s: no composer.json", resolve.ErrNotFound, f.name, v.Version)
 	}
-	return zr, strings.TrimPrefix(path.Dir(manifest.Name), "."), nil
+	root := path.Dir(manifest.Name)
+	if root == "." {
+		root = ""
+	}
+	return zr, root, nil
 }
 
 // Readme returns a version's readme: for a git-built version the file at

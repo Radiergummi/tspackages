@@ -247,13 +247,14 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 		shown = p.Versions[0].Version
 	}
 	var requires []Dependency
+	var shownID string // the shown version's content, for its readme
 	if shown != "" && p.Withheld == "" {
 		if s.Use != nil {
 			d.Use = codeWithHost(s.Use(p.Name, shown), hostOf(r, w.hostname))
 		}
 		switch v, err := s.Catalog.Version(ctx, name, shown); {
 		case err == nil:
-			requires, d.License, d.Runtime = v.Requires, v.License, v.Runtime
+			requires, d.License, d.Runtime, shownID = v.Requires, v.License, v.Runtime, contentID(v)
 			if d.Description == "" {
 				d.Description = v.Description
 			}
@@ -265,7 +266,7 @@ func (w *Web) pkg(rw http.ResponseWriter, r *http.Request, c identity.Caller) {
 	dependents := w.usedBy(c, s.Ecosystem, p.Name)
 	// The readme is the page's front when there is one; else the versions.
 	if p.Withheld == "" {
-		d.Readme = w.renderedReadme(ctx, s, p.Name, shown, 2)
+		d.Readme = w.renderedReadme(ctx, s, p.Name, shown, shownID, 2)
 	}
 	versionsURL := base
 	if d.Readme != "" {
@@ -350,7 +351,7 @@ func (w *Web) version(ctx context.Context, rw http.ResponseWriter, r *http.Reque
 	if v.Origin.Remote != "" {
 		d.Remote = webLink(metrics.RedactRemote(v.Origin.Remote))
 	}
-	d.Readme = w.renderedReadme(ctx, s, v.Name, v.Version, 3)
+	d.Readme = w.renderedReadme(ctx, s, v.Name, v.Version, contentID(v), 3)
 	if u := v.Origin.Uploader; u != nil {
 		d.Uploader, d.Node, d.UploaderTags = u.Login, u.NodeName, u.Tags
 		if d.Uploader == "" {

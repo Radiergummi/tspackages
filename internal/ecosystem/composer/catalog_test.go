@@ -16,6 +16,7 @@ import (
 
 	"github.com/radiergummi/tspackages/internal/gitmirror"
 	"github.com/radiergummi/tspackages/internal/pins"
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/records"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
@@ -689,12 +690,13 @@ func TestReadmeNoneAndMirrorLost(t *testing.T) {
 	if _, err := rs.Readme(ctx, "matchory/bare", "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
 		t.Errorf("a repository without a readme: %v", err)
 	}
-	// The version stays served when the mirror is gone; it has no readme then.
+	// The version stays served when the mirror is gone. Its readme can't be
+	// read then, which is not the same as having none: the mirror comes back.
 	if err := os.RemoveAll(base); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rs.Readme(ctx, "matchory/bare", "v1.0.0"); !errors.Is(err, resolve.ErrNotFound) {
-		t.Errorf("a lost mirror: %v, want not found", err)
+	if _, err := rs.Readme(ctx, "matchory/bare", "v1.0.0"); !errors.Is(err, readme.ErrUnavailable) || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("a lost mirror: %v, want unavailable", err)
 	}
 }
 
@@ -705,6 +707,8 @@ func TestReadmeFromZip(t *testing.T) {
 		"1.0.0": {"composer.json": `{"name":"matchory-internal/foo"}`, "ReadMe.md": "# Root", "docs/a.png": "png", "docs/README.md": "# inner"},
 		"2.0.0": {"foo-2.0.0/composer.json": `{"name":"matchory-internal/foo"}`, "foo-2.0.0/README.rst": "Top\n===", "foo-2.0.0/b.svg": "<svg/>"},
 		"3.0.0": {"composer.json": `{"name":"matchory-internal/foo"}`, "src/a.php": "<?php"},
+		// A top-level directory whose name starts with a dot is still that directory.
+		"4.0.0": {".foo/composer.json": `{"name":"matchory-internal/foo"}`, ".foo/README.md": "# Dotted"},
 	} {
 		if _, err := s.Upload(ctx, caller, "matchory-internal/foo", version, testutil.ZipOf(t, files)); err != nil {
 			t.Fatalf("%s: %v", version, err)
@@ -716,6 +720,9 @@ func TestReadmeFromZip(t *testing.T) {
 	}
 	if rd, err := rs.Readme(ctx, "matchory-internal/foo", "2.0.0"); err != nil || rd.Name != "README.rst" || string(rd.Body) != "Top\n===" {
 		t.Errorf("2.0.0 (one top-level directory): %+v, %v", rd, err)
+	}
+	if rd, err := rs.Readme(ctx, "matchory-internal/foo", "4.0.0"); err != nil || string(rd.Body) != "# Dotted" {
+		t.Errorf("4.0.0 (the package in a dot directory): %+v, %v", rd, err)
 	}
 	if _, err := rs.Readme(ctx, "matchory-internal/foo", "3.0.0"); !errors.Is(err, resolve.ErrNotFound) {
 		t.Errorf("3.0.0 has no readme: %v", err)

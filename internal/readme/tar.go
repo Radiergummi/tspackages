@@ -1,6 +1,8 @@
 package readme
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -53,21 +55,38 @@ func FromTarGz(r io.Reader, l archive.Limits, root string) (name string, body []
 }
 
 // FileFromTarGz reads the regular file at p, a path relative to root, of a
-// gzipped tar archive. A path that leaves root, a missing entry and one
-// over MaxImageBytes all wrap resolve.ErrNotFound.
+// gzipped tar archive, and stops there: what follows the file is not
+// inflated. A path that leaves root, a missing entry, one over
+// MaxImageBytes and an archive that can't be read that far all wrap
+// resolve.ErrNotFound.
 func FileFromTarGz(r io.Reader, l archive.Limits, root, p string) ([]byte, error) {
 	missing := fmt.Errorf("%w: %s", resolve.ErrNotFound, p)
 	if p == "" || path.Clean("/"+p) != "/"+p {
 		return nil, missing
 	}
 	full := root + "/" + p
-	files, err := inspectTarGz(r, l, func(e archive.Entry) bool { return e.Name == full && e.Size <= MaxImageBytes })
+	gz, err := gzip.NewReader(io.LimitReader(r, l.MaxBytes))
 	if err != nil {
-		return nil, err
-	}
-	body, ok := files[full]
-	if !ok {
 		return nil, missing
 	}
-	return body, nil
+	defer gz.Close()
+	tr := tar.NewReader(io.LimitReader(gz, l.MaxDecompressed))
+	for range l.MaxEntries {
+		h, err := tr.Next()
+		if err != nil {
+			return nil, missing // the end, or an archive that can't be read
+		}
+		if h.Name != full {
+			continue
+		}
+		if h.Typeflag != tar.TypeReg || h.Size > MaxImageBytes {
+			return nil, missing
+		}
+		body, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, missing
+		}
+		return body, nil
+	}
+	return nil, missing
 }
