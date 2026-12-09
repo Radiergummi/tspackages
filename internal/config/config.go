@@ -135,7 +135,7 @@ type Source struct {
 	AppID          int64  `yaml:"app_id"`
 	InstallationID int64  `yaml:"installation_id"`
 	PrivateKey     string `yaml:"private_key"`
-		// Keyring is the path of the file of public keys an apt registry source's Release
+	// Keyring is the path of the file of public keys an apt registry source's Release
 	// signatures are verified against; Suites, Components and Architectures
 	// list what it mirrors. apt registry sources only.
 	Keyring       string   `yaml:"keyring"`

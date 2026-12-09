@@ -616,8 +616,8 @@ including SNAPSHOT consumers, `distributionManagement` and Gradle's
 
 ### apt
 
-Install the key and the pins, and add one stanza per source (the status
-page shows them with the host filled in). Each `storage` source needs the
+Install the key and the pins, and add one stanza per source (the setup
+guide at `/setup/apt` shows them with the host filled in). Each `storage` source needs the
 suite you upload to:
 
 ```sh

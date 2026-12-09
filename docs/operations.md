@@ -950,8 +950,8 @@ chmod 600 /etc/tspackages/apt-signing.asc
 
 Set `signing_key: ${file:/etc/tspackages/apt-signing.asc}`. A key with a
 passphrase needs `signing_key_passphrase` (`${env:}` or `${file:}`).
-Verified with apt 3.0.4 (`sqv`) and apt 2.8.4 (`gpgv`). The status page
-shows the key's fingerprint.
+Verified with apt 3.0.4 (`sqv`) and apt 2.8.4 (`gpgv`). The setup guide
+at `/setup/apt` shows the key's fingerprint.
 
 Back the private key up like the tsnet state dir: it is a secret, and
 tspackages never logs or serves it. Clients trust the public key at
@@ -968,8 +968,8 @@ reference.
 ### Client setup
 
 A client needs three things per tailnet: the key, the preferences file
-and one deb822 stanza per source. The status page shows them with the
-host filled in.
+and one deb822 stanza per source. The setup guide at `/setup/apt` shows
+them with the host filled in.
 
 ```sh
 curl -fsSL https://<hostname>.<tailnet>.ts.net/apt/key.asc -o /etc/apt/keyrings/tspackages.asc

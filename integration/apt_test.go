@@ -241,7 +241,7 @@ func startAptRegistry(t *testing.T, o aptOptions) *aptRegistry {
 		}},
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	handler, start, err := server.Build(ctx, cfg, testutil.NewWho(capName, o.rules), slog.New(slog.DiscardHandler),
+	handler, start, err := server.Build(ctx, cfg, testutil.NewWho(capName, o.rules), nil, slog.New(slog.DiscardHandler),
 		server.Hooks{AllowPrivateUpstreams: true})
 	if err != nil {
 		cancel()

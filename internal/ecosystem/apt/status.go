@@ -8,62 +8,21 @@ import (
 	"github.com/radiergummi/tspackages/internal/web"
 )
 
-// StatusSection is apt's part of the status page: one deb822 stanza per
-// source, storage sources (names in storage) first, then registry sources
-// with their configured suites and components. A nil signer hides the key
-// download and fingerprint; a nil changed reports nothing.
+// StatusSection is apt's part of the pages: a setup guide with one deb822
+// stanza per source, storage sources (names in storage) first, then registry
+// sources with their configured suites and components. A nil signer hides
+// the key download and fingerprint; a nil changed reports nothing.
 func StatusSection(storage []string, registry []RegistryStanza, signer *Signer, changed func() []ChangedFile) web.Section {
-	var snippets []web.Snippet
-	if signer != nil {
-		snippets = append(snippets, web.Snippet{
-			Intro: template.HTML("apt: install the signing key of the generated repositories (<code>apt/key.asc</code>):"),
-			Code:  "curl -fsSL https://{{host}}/apt/key.asc -o /etc/apt/keyrings/tspackages.asc",
-		})
-	}
-	for _, s := range storage {
-		snippets = append(snippets, web.Snippet{
-			Intro: template.HTML("apt source for a hosted repository (<code>/etc/apt/sources.list.d/tspackages.sources</code>). Replace <code>&lt;suite&gt;</code> with the suite you upload to:"),
-			Code: "Types: deb\n" +
-				"URIs: https://{{host}}/apt/" + s + "/\n" +
-				"Suites: <suite>\n" +
-				"Components: main\n" +
-				"Signed-By: /etc/apt/keyrings/tspackages.asc",
-		})
-	}
-	for _, r := range registry {
-		snippets = append(snippets, web.Snippet{
-			Intro: template.HTML("apt source for an upstream repository (a <code>.sources</code> file in <code>/etc/apt/sources.list.d/</code>). tspackages serves the upstream's own signed Release, so trust the upstream's keyring here, not the tspackages key:"),
-			Code: "Types: deb\n" +
-				"URIs: https://{{host}}/apt/" + r.Name + "/\n" +
-				"Suites: " + strings.Join(r.Suites, " ") + "\n" +
-				"Components: " + strings.Join(r.Components, " ") + "\n" +
-				"# Use the upstream's keyring, e.g. /usr/share/keyrings/debian-archive-keyring.gpg\n" +
-				"Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg",
-		})
-	}
-	snippets = append(snippets,
-		web.Snippet{
-			Intro: template.HTML("apt pinning. Without this file a client is not protected against a claimed name being shadowed by another repository."),
-			Code:  "curl -fsSL https://{{host}}/apt/preferences -o /etc/apt/preferences.d/tspackages.pref",
-		},
-	)
-	if len(storage) > 0 {
-		snippets = append(snippets, web.Snippet{
-			Intro: template.HTML("apt upload (CI needs an <code>apt:</code> write grant):"),
-			Code:  "curl -fT pkg.deb https://{{host}}/apt/" + storage[0] + "/<suite>/<component>/",
-		})
-	}
-	if signer != nil {
-		snippets = append(snippets, web.Snippet{
-			Intro: template.HTML("apt signing key fingerprint:"),
-			Code:  signer.Fingerprint(),
-		})
-	}
 	return web.Section{
 		Ecosystem: "apt",
 		Title:     "apt",
 		Match:     Match,
-		Snippets:  snippets,
+		Client:    "apt",
+		Use:       Use,
+		Noun:      "package",
+		Language:  "Debian and Ubuntu",
+		Summary:   "Install private Debian packages with apt and upload them with curl, without credentials.",
+		Guide:     guide(storage, registry, signer),
 		Tables: []web.Table{
 			{
 				Title:   "Changed artifacts",
@@ -94,7 +53,72 @@ func StatusSection(storage []string, registry []RegistryStanza, signer *Signer, 
 	}
 }
 
-// RegistryStanza is what the status page shows for one registry source.
+// Use is the command that installs version of a package.
+func Use(name, version string) []web.Code {
+	return []web.Code{{Text: "sudo apt install " + name + "=" + version}}
+}
+
+func guide(storage []string, registry []RegistryStanza, signer *Signer) []web.Step {
+	var stanzas []string
+	for _, s := range storage {
+		stanzas = append(stanzas, "Types: deb\n"+
+			"URIs: https://{{host}}/apt/"+s+"/\n"+
+			"Suites: <suite>\n"+
+			"Components: main\n"+
+			"Signed-By: /etc/apt/keyrings/tspackages.asc")
+	}
+	for _, r := range registry {
+		stanzas = append(stanzas, "# tspackages serves the upstream's own signed Release: trust its keyring.\n"+
+			"Types: deb\n"+
+			"URIs: https://{{host}}/apt/"+r.Name+"/\n"+
+			"Suites: "+strings.Join(r.Suites, " ")+"\n"+
+			"Components: "+strings.Join(r.Components, " ")+"\n"+
+			"Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg")
+	}
+	sourcesIntro := "One stanza per source. Each source is its own repository."
+	if len(storage) > 0 {
+		sourcesIntro += " Replace <code>&lt;suite&gt;</code> with the suite you upload to."
+	}
+	if len(registry) > 0 {
+		sourcesIntro += " For an upstream repository, <code>Signed-By</code> names the upstream's keyring, not the registry's key."
+	}
+
+	var steps []web.Step
+	if signer != nil {
+		steps = append(steps, web.Step{
+			Title: "Install the registry's signing key",
+			Intro: template.HTML("It signs the repositories this registry generates. Its fingerprint is <code>" + template.HTMLEscapeString(signer.Fingerprint()) + "</code>."), //nolint:gosec // server-side strings; the fingerprint is escaped
+			Code:  []web.Code{{Text: "sudo curl -fsSL https://{{host}}/apt/key.asc -o /etc/apt/keyrings/tspackages.asc"}},
+		})
+	}
+	steps = append(steps,
+		web.Step{
+			Title: "Install the pins",
+			Intro: "apt merges the versions of every repository it knows. The pins keep each private name to the source that claims it. Without this file a client is not protected against a claimed name being shadowed by another repository.",
+			Code:  []web.Code{{Text: "sudo curl -fsSL https://{{host}}/apt/preferences -o /etc/apt/preferences.d/tspackages.pref"}},
+		},
+		web.Step{
+			Title: "Point apt at this registry",
+			Intro: template.HTML(sourcesIntro), //nolint:gosec // built from constants above
+			Code:  []web.Code{{File: "/etc/apt/sources.list.d/tspackages.sources", Lang: "yaml", Text: strings.Join(stanzas, "\n\n")}},
+		},
+		web.Step{
+			Title: "Add a package",
+			Code:  []web.Code{{Text: "sudo apt update\nsudo apt install acme-tool"}},
+		},
+	)
+	if len(storage) > 0 {
+		steps = append(steps, web.Step{
+			Title: "Publish a package",
+			Intro: "Upload the <code>.deb</code> to a suite and component. A file can't be replaced once uploaded.",
+			Code:  []web.Code{{Text: "curl -fT acme-tool_1.0_amd64.deb https://{{host}}/apt/" + storage[0] + "/<suite>/<component>/"}},
+		})
+	}
+	steps = append(steps, web.Step{Title: "Use it in CI", Intro: web.CIIntro})
+	return steps
+}
+
+// RegistryStanza is what the setup guide shows for one registry source.
 type RegistryStanza struct {
 	Name               string
 	Suites, Components []string

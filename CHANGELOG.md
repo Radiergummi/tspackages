@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- apt repositories at `/apt/<source>/`: hosted `.deb` uploads with
+  per-caller signed indexes, and verified pass-through of upstream apt
+  repositories. Clients install the key from `/apt/key.asc` and the pins
+  from `/apt/preferences`, which keep claimed names on their repository.
+  The setup guide at `/setup/apt` walks through the client setup and shows
+  the signing key's fingerprint; the status page lists upstream files that
+  changed.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
@@ -118,13 +128,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   against sum.golang.org before caching. The status page lists the `go env`
   settings (`GONOSUMDB` from the git sources), skipped, refused and moved
   tags, and the checksum database's state.
-
-- apt repositories at `/apt/<source>/`: hosted `.deb` uploads with
-  per-caller signed indexes, and verified pass-through of upstream apt
-  repositories. Clients install the key from `/apt/key.asc` and the pins
-  from `/apt/preferences`, which keep claimed names on their repository.
-  The status page lists the client setup, the signing key's fingerprint
-  and upstream files that changed.
 
 ### Changed
 

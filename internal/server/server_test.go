@@ -722,7 +722,7 @@ func TestBuildAPT(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	h, start, err := Build(ctx, cfg, testutil.NewWho(testCap, `{"read":["apt:example-*"]}`), quiet, Hooks{})
+	h, start, err := Build(ctx, cfg, testutil.NewWho(testCap, `{"read":["apt:example-*"]}`), nil, quiet, Hooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -730,8 +730,8 @@ func TestBuildAPT(t *testing.T) {
 	if w := do(h, "GET", "/apt/key.asc", nil); w.Code != http.StatusOK {
 		t.Fatalf("GET /apt/key.asc = %d %s", w.Code, w.Body)
 	}
-	if w := do(h, "GET", "/", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/apt/hosted/") {
-		t.Fatalf("status page lacks the apt snippet: %d", w.Code)
+	if w := do(h, "GET", "/setup/apt", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/apt/hosted/") {
+		t.Fatalf("setup guide lacks the apt source: %d", w.Code)
 	}
 
 	cfg = fsConfig(t)
@@ -739,7 +739,7 @@ func TestBuildAPT(t *testing.T) {
 		SigningKey: "not a key",
 		Sources:    []config.Source{{Name: "hosted", Type: "storage", Claims: []string{"example-*"}, Store: "main"}},
 	}
-	_, _, err = Build(ctx, cfg, testutil.NewWho(testCap, `{}`), quiet, Hooks{})
+	_, _, err = Build(ctx, cfg, testutil.NewWho(testCap, `{}`), nil, quiet, Hooks{})
 	if err == nil || !strings.Contains(err.Error(), "ecosystems.apt.signing_key") {
 		t.Fatalf("bad signing key: err = %v", err)
 	}
@@ -759,7 +759,7 @@ func TestBuildAPTBadKeyring(t *testing.T) {
 			{Name: "debian", Type: "registry", URL: "https://deb.debian.org/debian/", FetchHosts: []string{"deb.debian.org"},
 				Keyring: path, Suites: []string{"bookworm"}, Components: []string{"main"}, Architectures: []string{"amd64"}},
 		}}
-		_, _, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{}`), quiet, Hooks{})
+		_, _, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{}`), nil, quiet, Hooks{})
 		if err == nil || !strings.Contains(err.Error(), "ecosystems.apt.sources[debian].keyring") {
 			t.Fatalf("%s: err = %v", name, err)
 		}
