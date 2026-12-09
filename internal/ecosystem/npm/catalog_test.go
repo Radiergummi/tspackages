@@ -246,3 +246,43 @@ func TestCatalogFollowsClaims(t *testing.T) {
 		t.Errorf("with the claim: %+v, %v", pkgs, err)
 	}
 }
+
+func TestReadmeFromTheTarball(t *testing.T) {
+	ctx := context.Background()
+	e := newStoreEnv(t, fsDriver(t))
+	e.mustPublish(t, "@s/ui", npmBody(t, withName("@s/ui"), withFile("README.md", "# UI one"), withFile("docs/a.png", "png-one"), withFile("docs/README.md", "# inner")))
+	e.mustPublish(t, "@s/ui", npmBody(t, withName("@s/ui"), withVersion("1.1.0"), withFile("readme.markdown", "# UI two")))
+	e.mustPublish(t, "bare", npmBody(t, withName("bare")))
+	rs, ok := NewCatalog([]Source{e.src}).(web.Readmes)
+	if !ok {
+		t.Fatal("the catalog has no readmes")
+	}
+	for _, c := range []struct{ version, file, body string }{{"1.0.0", "README.md", "# UI one"}, {"1.1.0", "readme.markdown", "# UI two"}} {
+		r, err := rs.Readme(ctx, "@s/ui", c.version)
+		if err != nil || r.Name != c.file || string(r.Body) != c.body {
+			t.Errorf("%s: %q %q, %v", c.version, r.Name, r.Body, err)
+		}
+	}
+	rc, size, err := rs.ReadmeFile(ctx, "@s/ui", "1.0.0", "docs/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(body) != "png-one" || size != int64(len(body)) {
+		t.Errorf("file %q, size %d", body, size)
+	}
+	for _, p := range []string{"../package.json", "missing.png", "docs"} {
+		if _, _, err := rs.ReadmeFile(ctx, "@s/ui", "1.0.0", p); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%q: %v, want not found", p, err)
+		}
+	}
+	for _, c := range []struct{ name, version string }{{"bare", "1.0.0"}, {"@s/ui", "9.9.9"}, {"@s/none", "1.0.0"}, {"@S/UI", "1.0.0"}} {
+		if _, err := rs.Readme(ctx, c.name, c.version); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%s@%s: %v, want not found", c.name, c.version, err)
+		}
+		if _, _, err := rs.ReadmeFile(ctx, c.name, c.version, "docs/a.png"); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("%s@%s file: %v, want not found", c.name, c.version, err)
+		}
+	}
+}

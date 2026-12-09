@@ -395,11 +395,12 @@ whole only up to their caps. The caps:
   page has its styles. They are the same files for everyone and hold
   nothing about the registry's contents.
 - Every asset is embedded in the binary and served from the registry's own
-  origin. The pages load nothing from another origin.
+  origin. The pages load nothing from another origin, except images a
+  package's readme names.
 - Every page carries `Content-Security-Policy: default-src 'none'`, with
   script, style, font and connection sources limited to the registry's own
-  origin, `form-action 'self'`, `base-uri 'none'` and
-  `frame-ancestors 'none'`. There is no inline script and no inline style,
+  origin, images to it, `https:` and `data:`, `form-action 'self'`,
+  `base-uri 'none'` and `frame-ancestors 'none'`. There is no inline script and no inline style,
   so injected markup can't run either. Pages also send
   `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`, and
   are never cached (`private, no-store`).
@@ -431,5 +432,27 @@ whole only up to their caps. The caps:
   A block is highlighted only when its language is named and known and it
   is at most 64KiB; highlighting one block is cut off after half a second,
   and the block is then shown as plain text.
+- A package's page shows its readme, written by whoever can push to the
+  repository or publish the package. Markdown is rendered and then reduced
+  to an allowlist (`internal/readme`): text structure, tables, links and
+  images, with no script, style, frame, form, `id`, event handler or
+  `javascript:` URL. A readme in another format is shown as plain text, as written. A readme
+  over 1MiB isn't rendered.
+- Where a readme comes from: for Composer and Go versions built from git,
+  the file at the pinned commit (for a Go module in a directory, that
+  directory); for uploaded Composer and npm versions, the file in the
+  stored archive; for PyPI, the long description in the stored core
+  metadata. Maven has none. A readme is read from what the registry
+  already holds and never from the remote.
+- Readme images: a relative one is served by the registry from the same
+  commit or archive, to callers allowed to read the package, only for
+  image file extensions, at most 5MiB, never through a symlink or out of
+  the package's directory, and with `Content-Security-Policy: default-src
+  'none'; sandbox`, so an SVG can't run script in the registry's origin.
+  An absolute `https` one is loaded by the reader's browser from its host,
+  which then sees the reader's address (no `Referer`). That is the one
+  thing a page loads from another origin, and `img-src` is the only
+  directive that allows it; whoever writes a readme can use it to learn
+  who opens the page.
 - `/access` shows a caller their own login or tags, device name and rules,
   and those of no other caller.

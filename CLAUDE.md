@@ -212,7 +212,10 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   answers exactly as a missing one. No page causes an upstream request or a
   build. A catalog lists `git` and `storage` sources only, the first source
   that has a name describes it, and versions are never merged across
-  sources.
+  sources. A readme is read from the mirror at the version's pinned commit
+  or from stored files, never from the remote; its HTML reaches a page only
+  through `readme.Render`'s allowlist, and its images are served with a
+  sandboxing policy to callers allowed to read the package.
 - One instance per `work_dir` (flock) and per tsnet state dir.
 
 ## Conventions

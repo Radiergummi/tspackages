@@ -40,7 +40,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ecosystem, with a search over names, descriptions and keywords. A
   package's page shows how to add it, its versions, what it requires and
   which packages here require it; a version's page shows its files with
-  sizes and digests and where they came from. A package a device may not
+  sizes and digests and where they came from. Package pages show the
+  readme with its images: the file at the pinned commit for Composer and
+  Go versions built from git, the one in the archive for uploaded Composer
+  and npm versions, the long description for PyPI. A package a device may not
   read answers like one that doesn't exist. `/setup/<ecosystem>` is a setup
   guide per configured ecosystem, with the registry's host filled in:
   point the client at the registry, add a package, publish one, use it in
@@ -56,7 +59,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page moved from `/` to `/status`. The client configuration it
   showed is now in the setup guides.
 - Pages send a stricter `Content-Security-Policy` that allows only the
-  registry's own origin, with no inline script or style.
+  registry's own origin, with no inline script or style. Images may also
+  come from `https` hosts, for readmes.
 
 ## [0.3.1] - 2026-12-09
 

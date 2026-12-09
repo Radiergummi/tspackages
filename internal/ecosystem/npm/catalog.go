@@ -1,16 +1,20 @@
 package npm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/archive"
+	"github.com/radiergummi/tspackages/internal/readme"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/web"
@@ -358,4 +362,52 @@ func (c *catalog) Version(ctx context.Context, name, version string) (web.Versio
 	}
 	out.Files = []web.File{file}
 	return out, nil
+}
+
+// tarballRoot is the directory of a tarball that holds the package.
+const tarballRoot = "package"
+
+// tarball opens the stored tarball of a version.
+func (c *catalog) tarball(ctx context.Context, name, version string) (io.ReadCloser, archive.Limits, error) {
+	f, err := c.find(ctx, name)
+	if err != nil {
+		return nil, archive.Limits{}, err
+	}
+	missing := fmt.Errorf("%w: %s@%s", resolve.ErrNotFound, name, version)
+	if _, ok := f.idx[version]; !ok {
+		return nil, archive.Limits{}, missing
+	}
+	rc, _, err := f.s.d.Get(ctx, versionKey(f.n, version, "package.tgz"))
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil, archive.Limits{}, missing
+	}
+	return rc, f.s.limits, err
+}
+
+// Readme returns the readme in a version's tarball.
+func (c *catalog) Readme(ctx context.Context, name, version string) (web.Readme, error) {
+	rc, limits, err := c.tarball(ctx, name, version)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	defer rc.Close()
+	file, body, err := readme.FromTarGz(rc, limits, tarballRoot)
+	if err != nil {
+		return web.Readme{}, err
+	}
+	return web.Readme{Name: file, Body: body}, nil
+}
+
+// ReadmeFile returns a file of a version's tarball.
+func (c *catalog) ReadmeFile(ctx context.Context, name, version, p string) (io.ReadCloser, int64, error) {
+	rc, limits, err := c.tarball(ctx, name, version)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rc.Close()
+	body, err := readme.FileFromTarGz(rc, limits, tarballRoot, p)
+	if err != nil {
+		return nil, 0, err
+	}
+	return io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
 }
