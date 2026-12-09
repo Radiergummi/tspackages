@@ -149,6 +149,36 @@ func (s *RegistrySource) File(ctx context.Context, p Path) (File, error) {
 	return s.open(ctx, p, m)
 }
 
+// Head describes p from its mapping and the cache. A file not cached yet is
+// described by its upstream's SHA-1 alone, with no size; a signature without
+// a .sha1 is still asked of the upstream, as File would.
+func (s *RegistrySource) Head(ctx context.Context, p Path) (File, error) {
+	p.Checksum = ""
+	m, err := s.lookup(ctx, p)
+	if err != nil {
+		return File{}, err
+	}
+	if m.SHA1 == "" {
+		f, err := s.openUnchecked(ctx, p)
+		if err != nil {
+			return File{}, err
+		}
+		f.Body.Close()
+		f.Body = nil
+		return f, nil
+	}
+	f := File{Size: -1, Digests: Digests{SHA1: m.SHA1}, Immutable: p.Immutable()}
+	if rc, size, err := s.cache.Open(ctx, s.filesKey(p, m.SHA1)); err == nil {
+		rc.Close()
+		f.Size = size
+		metrics.ObserveCacheHit(ecoName, s.name)
+	}
+	if d, ok := s.readDigests(ctx, p, m.SHA1); ok {
+		f.Digests, f.Modified = d.Digests, d.Modified
+	}
+	return f, nil
+}
+
 // Digests returns p's digests from the digests object, or by reading the
 // file to its end when there is none.
 func (s *RegistrySource) Digests(ctx context.Context, p Path) (Digests, error) {
