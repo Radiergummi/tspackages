@@ -33,7 +33,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files, and checks uploaded checksums and POM coordinates; and `registry`
   for Maven Central pass-through, whose files are checked against the
   upstream's `.sha1` before they are cached (a release file's `.sha1` is
-  fetched once, as is a timestamped SNAPSHOT file's). Clients need one
+  fetched once, as is a timestamped SNAPSHOT file's, and again only when
+  the file's bytes don't match it). Clients need one
   mirror and no `<server>` entry or `credentials`. Reading group-level
   `maven-metadata.xml` (a group's plugin list) needs a rule for the whole
   group, `maven:<group>` or `maven:<group>:*`. The status page lists
