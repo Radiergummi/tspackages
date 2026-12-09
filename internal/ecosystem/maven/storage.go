@@ -573,6 +573,17 @@ func (s *StorageSource) File(ctx context.Context, p Path) (File, error) {
 	return f, nil
 }
 
+// Head is File without a Body.
+func (s *StorageSource) Head(ctx context.Context, p Path) (File, error) {
+	f, err := s.File(ctx, p)
+	if err != nil {
+		return File{}, err
+	}
+	f.Body.Close()
+	f.Body = nil
+	return f, nil
+}
+
 // Digests returns a stored file's digests from its sidecar, or from its
 // bytes when the sidecar was written for other bytes.
 func (s *StorageSource) Digests(ctx context.Context, p Path) (Digests, error) {

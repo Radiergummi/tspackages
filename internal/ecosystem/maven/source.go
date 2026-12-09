@@ -29,6 +29,10 @@ type Source interface {
 	resolve.Claimed
 	// File serves a KindFile path; p.Checksum is ignored.
 	File(ctx context.Context, p Path) (File, error)
+	// Head is File without a Body, for HEAD requests: it never fetches the
+	// file's bytes from an upstream, so Size may be -1 where File would
+	// know it.
+	Head(ctx context.Context, p Path) (File, error)
 	// Digests returns all four digests of a KindFile path; it may fetch the
 	// file.
 	Digests(ctx context.Context, p Path) (Digests, error)
