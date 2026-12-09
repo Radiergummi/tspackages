@@ -380,6 +380,14 @@ the Service with `tcp:443` and approve the node's tag as its host; see
 Open `https://registry.<tailnet>.ts.net/` in a browser on a tailnet device
 that has at least one rule:
 
+- `/` lists the private packages the device may read: what the `git` and
+  `storage` sources serve, per ecosystem, with a search over names,
+  descriptions and keywords. Public packages from `registry` sources aren't
+  listed.
+- A package's page shows how to add it, its versions, what it requires and
+  which packages here require it. A version's page shows its files with
+  their sizes and digests, and where they came from: the remote, tag and
+  commit, or who published them from which device.
 - `/setup/<ecosystem>` is a step-by-step guide per configured ecosystem,
   with this registry's host filled in: point the client at the registry,
   add a package, publish one, use it in CI.
@@ -388,8 +396,13 @@ that has at least one rule:
 - `/status` shows each source's health and what the registry noticed:
   moved tags, name conflicts, upstream files that changed.
 
-The pages work without JavaScript. With it, code blocks get a copy button
-and guides remember which client you use.
+A device sees only what its rules let it read. A package it may not read
+answers like one that doesn't exist, and is left out of every list, count
+and search result. A newly published version shows within a minute.
+
+The pages work without JavaScript. With it, code blocks get a copy button,
+guides remember which client you use, and search shows results while you
+type.
 
 ## Client setup
 

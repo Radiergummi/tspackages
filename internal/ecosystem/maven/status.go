@@ -19,6 +19,7 @@ func StatusSection(changed func() []ChangedFile) web.Section {
 			return Match(pattern, Coords{Group: group, Artifact: artifact})
 		},
 		Client:   "Maven and Gradle",
+		Use:      Use,
 		Noun:     "package",
 		Language: "Java and Kotlin",
 		Summary:  "Resolve and deploy private artifacts with Maven and Gradle, without a server entry or credentials.",

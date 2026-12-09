@@ -46,5 +46,6 @@ func buildNPM(sh *shared, e config.Ecosystem) (built, error) {
 		}),
 	}
 	b.section.Catalog = npm.NewCatalog(sources)
+	b.section.Shadowed = shadowed(e, b.section.Match)
 	return b, nil
 }

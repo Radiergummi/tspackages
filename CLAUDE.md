@@ -61,8 +61,9 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
 - `internal/pins` (TOFU tag pins), `internal/records` (provenance + audit),
   `internal/digest`, `internal/archive` (safe zip inspection),
   `internal/workdir` (private dirs + instance lock), `internal/metrics`,
-  `internal/web` (the web interface: start page, setup guides at
-  /setup, /access, the status page at /status, embedded assets; and
+  `internal/web` (the web interface: the catalog at /, /search and
+  /packages, setup guides at /setup, /access, the status page at /status,
+  embedded assets, the `Catalog` interface each ecosystem implements; and
   /healthz, /readyz, /metrics).
 - `internal/highlight` — syntax highlighting of the web interface's code
   blocks: class-only spans from chroma, plain text for unknown languages
@@ -202,6 +203,13 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   signature is streamed uncached and anything else is `502`. A `404` has a
   plain-text body (Maven reads a problem+json `404` as a transfer error);
   other errors are problem+json. Never answer `401`; deny is `403`.
+- Web interface: every package, version, file, dependency link and
+  "used by" entry is shown only to callers allowed to read the package,
+  checked before any source is asked; a package the caller may not read
+  answers exactly as a missing one. No page causes an upstream request or a
+  build. A catalog lists `git` and `storage` sources only, the first source
+  that has a name describes it, and versions are never merged across
+  sources.
 - One instance per `work_dir` (flock) and per tsnet state dir.
 
 ## Conventions

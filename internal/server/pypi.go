@@ -71,5 +71,6 @@ func buildPyPI(sh *shared, e config.Ecosystem) (built, error) {
 			return out
 		})
 	b.section.Catalog = pypi.NewCatalog(sources)
+	b.section.Shadowed = shadowed(e, b.section.Match)
 	return b, nil
 }
