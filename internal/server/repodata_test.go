@@ -64,7 +64,7 @@ func TestGitHubAppSourceFeedsRepositoryData(t *testing.T) {
 	cfg.Ecosystems["composer"] = config.Ecosystem{Sources: []config.Source{
 		{Name: "repos", Type: "git", GitHubApp: true, Claims: []string{"acme/*"}, Remotes: []string{"https://github.com/acme/schema.git"}},
 	}}
-	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), quiet, h)
+	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), nil, quiet, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestNoRepositoryStoreWithoutGitHubApp(t *testing.T) {
 	cfg.Ecosystems["composer"] = config.Ecosystem{Sources: []config.Source{
 		{Name: "repos", Type: "git", Token: "ghp_static", Claims: []string{"acme/*"}, Remotes: []string{"https://github.com/acme/schema.git"}},
 	}}
-	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), quiet, h)
+	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), nil, quiet, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestBuildShowsRepositoryDataOnThePackagePage(t *testing.T) {
 	cfg.Ecosystems["composer"] = config.Ecosystem{Sources: []config.Source{
 		{Name: "repos", Type: "git", GitHubApp: true, Claims: []string{"acme/*"}, Remotes: []string{remote}},
 	}}
-	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), quiet, h)
+	handler, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["*"]}`), nil, quiet, h)
 	if err != nil {
 		t.Fatal(err)
 	}
