@@ -70,5 +70,6 @@ func buildPyPI(sh *shared, e config.Ecosystem) (built, error) {
 			}
 			return out
 		})
+	b.section.Catalog = pypi.NewCatalog(sources)
 	return b, nil
 }

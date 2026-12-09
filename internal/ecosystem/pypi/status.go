@@ -12,10 +12,16 @@ func StatusSection(conflicts func() []Conflict, skipped func() []Skipped) web.Se
 		Ecosystem: "pypi",
 		Title:     "PyPI",
 		Match:     Match,
-		Client:    "pip and uv",
-		Noun:      "package",
-		Language:  "Python",
-		Summary:   "Install and publish private Python packages with pip, uv and twine, without index credentials.",
+		Use:       Use,
+		// Rules match the PEP 503 name; an invalid one matches nothing.
+		Key: func(name string) string {
+			n, _ := Normalize(name)
+			return n
+		},
+		Client:   "pip and uv",
+		Noun:     "package",
+		Language: "Python",
+		Summary:  "Install and publish private Python packages with pip, uv and twine, without index credentials.",
 		Guide: []web.Step{
 			{
 				Title: "Point pip or uv at this registry",
