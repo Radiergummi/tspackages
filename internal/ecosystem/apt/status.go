@@ -64,7 +64,7 @@ func guide(storage []string, registry []RegistryStanza, signer *Signer) []web.St
 		stanzas = append(stanzas, "Types: deb\n"+
 			"URIs: https://{{host}}/apt/"+s+"/\n"+
 			"Suites: <suite>\n"+
-			"Components: main\n"+
+			"Components: <component>\n"+
 			"Signed-By: /etc/apt/keyrings/tspackages.asc")
 	}
 	for _, r := range registry {
@@ -73,14 +73,14 @@ func guide(storage []string, registry []RegistryStanza, signer *Signer) []web.St
 			"URIs: https://{{host}}/apt/"+r.Name+"/\n"+
 			"Suites: "+strings.Join(r.Suites, " ")+"\n"+
 			"Components: "+strings.Join(r.Components, " ")+"\n"+
-			"Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg")
+			"Signed-By: <upstream-keyring>")
 	}
 	sourcesIntro := "One stanza per source. Each source is its own repository."
 	if len(storage) > 0 {
-		sourcesIntro += " Replace <code>&lt;suite&gt;</code> with the suite you upload to."
+		sourcesIntro += " Replace <code>&lt;suite&gt;</code> and <code>&lt;component&gt;</code> with those you upload to."
 	}
 	if len(registry) > 0 {
-		sourcesIntro += " For an upstream repository, <code>Signed-By</code> names the upstream's keyring, not the registry's key."
+		sourcesIntro += " For an upstream repository, replace <code>&lt;upstream-keyring&gt;</code> with the path of the upstream's keyring (Debian's is <code>/usr/share/keyrings/debian-archive-keyring.gpg</code>), not the registry's key."
 	}
 
 	var steps []web.Step

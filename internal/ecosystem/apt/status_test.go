@@ -67,13 +67,16 @@ func TestStatusSection(t *testing.T) {
 		"Without this file a client is not protected against a claimed name being shadowed by another repository.",
 		"https://pkgs.tail.ts.net/apt/hosted/", "https://pkgs.tail.ts.net/apt/debian/",
 		"Suites: bookworm bookworm-updates", "/etc/apt/keyrings/tspackages.asc",
-		"/usr/share/keyrings/debian-archive-keyring.gpg", "/apt/preferences",
+		"Signed-By: <upstream-keyring>", "Components: <component>", "Components: main", "/apt/preferences",
 		"curl -fT acme-tool_1.0_amd64.deb https://pkgs.tail.ts.net/apt/hosted/", signer.Fingerprint(),
 		"Changed artifacts", "hello_1.0_amd64.deb", "bbbb",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
+	}
+	if strings.Contains(body, "Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg") {
+		t.Error("the guide names Debian's keyring for every upstream")
 	}
 	if n := strings.Count(body, "Types: deb"); n != 2 {
 		t.Errorf("%d .sources stanzas, want 2", n)

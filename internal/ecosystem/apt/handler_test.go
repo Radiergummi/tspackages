@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -367,9 +368,9 @@ func TestSourceErrors(t *testing.T) {
 		code int
 	}{
 		{resolve.ErrNotFound, 404},
-		{&resolve.SourceError{Source: "x", Err: errors.New("boom")}, 502},
-		{&resolve.SourceError{Source: "x", Err: errors.New("slow"), Timeout: true}, 504},
-		{errors.New("internal"), 500},
+		{errors.New("boom"), 502},
+		{fmt.Errorf("fetch: %w", context.DeadlineExceeded), 504},
+		{&RequestError{Status: 400, Detail: "bad"}, 400},
 	} {
 		src := hosted()
 		src.err = c.err

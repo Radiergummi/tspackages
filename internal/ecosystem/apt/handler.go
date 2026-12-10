@@ -213,7 +213,7 @@ func (h *APT) route(w http.ResponseWriter, r *http.Request, caller identity.Call
 		// Answered above.
 	}
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, resolve.Wrap(src.Name(), err))
 		return
 	}
 	if b.Immutable && (p.Kind == KindByHash || p.Kind == KindPool) {

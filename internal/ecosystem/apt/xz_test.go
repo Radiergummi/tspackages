@@ -1,6 +1,7 @@
 package apt
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -126,6 +127,28 @@ func TestXZGuardRejectsLargeDictionary(t *testing.T) {
 				t.Errorf("allocated %d bytes", n)
 			}
 		})
+	}
+}
+
+// An index of millions of records is passed on as it is read, not held.
+func TestXZGuardLargeIndex(t *testing.T) {
+	const records = 1 << 21
+	in := []byte("\xfd7zXZ\x00\x00\x01\x00\x00\x00\x00\x00") // stream header, CRC32 checks
+	in = binary.AppendUvarint(in, records)
+	size := len(in) - 12
+	in = append(in, bytes.Repeat([]byte{1}, 2*records)...) // each a one-byte size
+	size += 2 * records
+	in = append(in, make([]byte, (4-size%4)%4+4+12)...) // padding, CRC32, footer
+	var err error
+	n := allocated(func() {
+		g := &xzGuard{r: bufio.NewReader(bytes.NewReader(in)), maxDict: maxIndexDict, next: (*xzGuard).streamHeader}
+		_, err = io.CopyBuffer(io.Discard, g, make([]byte, 32<<10))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n > 1<<20 {
+		t.Errorf("allocated %d bytes for a %d-byte index", n, 2*records)
 	}
 }
 

@@ -447,11 +447,13 @@ whole only up to their caps. The caps:
   caller with an `apt:` read rule, and the `404` on registry sources can be
   probed. Claims and `apt:` rules are `*` or patterns of `[a-z0-9+.-]` and
   `*` matched against the package name; a malformed claim is a config
-  error, a malformed rule grants nothing. A `storage` claim can't be a bare
-  `*`, since its pin would block every package of every other repository.
+  error, a malformed rule grants nothing. A `storage` claim can't be made
+  only of `*`, since its pin would block every package of every other repository.
   What stays hidden is which packages exist.
 - **Reads are per package.** A `storage` source's indexes need any `apt:`
-  read rule and list only the packages the caller's rules match; a
+  read rule and list only the packages the caller's rules match, and the
+  signed `Release` names only the components that hold one of them (apt
+  warns about a listed component the caller can read nothing in); a
   download needs a rule for its package and answers `404` otherwise, like
   a missing file. A `registry` source needs any `apt:` read rule for
   indexes and downloads: the content is public, and `apt:*` would open
@@ -486,7 +488,9 @@ whole only up to their caps. The caps:
   pool file whose SHA-256 differs from the first one recorded for it is
   served, logged at warn and listed on the status page. Only configured
   suites, components and architectures are served, without asking the
-  upstream.
+  upstream; an architecture counts wherever a path names it, in a
+  directory (`binary-<arch>`, `installer-<arch>`) or a file name
+  (`Contents-<arch>`, `Components-<arch>`, `Commands-<arch>`).
 - **Uploads can't inject index entries.** The `.deb`'s `control` file is
   parsed as one deb822 stanza: no empty line, NUL or CR, valid UTF-8,
   field names of `[A-Za-z0-9-]`, continuation lines starting with a space

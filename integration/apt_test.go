@@ -579,6 +579,47 @@ func TestAptArchAllOnly(t *testing.T) {
 	}
 }
 
+// A client of an architecture nothing was built for still finds the
+// Architecture: all packages of a suite that has other architectures.
+func TestAptArchAllBesideOtherArch(t *testing.T) {
+	r := startAptRegistry(t, aptOptions{})
+	r.mustPut("bookworm", "acme-tool_1.0_amd64.deb", aptDeb(t, "acme-tool", "1.0", "amd64", "tool"))
+	r.mustPut("bookworm", "acme-all_1.0_all.deb", aptDeb(t, "acme-all", "1.0", "all", "all"))
+	c := r.client("arm64")
+	c.sources(c.hosted("bookworm", "tspackages.asc"))
+	c.update()
+	c.plans("acme-all", "1.0")
+	if got := c.candidate("acme-tool"); got != "" {
+		t.Fatalf("candidate for the amd64-only acme-tool on arm64 = %q, want none", got)
+	}
+}
+
+// A component the caller can read nothing in is not named by the Release:
+// a client that lists it gets apt's warning for that component only, and
+// installs from the others.
+func TestAptHiddenComponent(t *testing.T) {
+	r := startAptRegistry(t, aptOptions{rules: `{"read":["apt:acme-a*"],"write":["apt:acme-*"]}`})
+	r.mustPut("bookworm", "acme-a_1.0_amd64.deb", aptDeb(t, "acme-a", "1.0", "amd64", "a"))
+	if code := r.put("bookworm", "contrib", "acme-b_1.0_amd64.deb", aptDeb(t, "acme-b", "1.0", "amd64", "b")); code != http.StatusCreated {
+		t.Fatalf("PUT acme-b into contrib: %d", code)
+	}
+	if code, body := r.get("hosted/dists/bookworm/InRelease"); code != http.StatusOK || bytes.Contains(body, []byte("contrib")) {
+		t.Fatalf("InRelease %d names contrib:\n%s", code, body)
+	}
+	c := r.client("amd64")
+	c.sources(c.hosted("bookworm", "tspackages.asc") + " contrib")
+	_, errOut, err := c.run("apt-get", "update")
+	if err != nil || strings.Contains(errOut, "E:") || !strings.Contains(errOut, "W:") {
+		t.Fatalf("apt-get update: %v\n%s", err, errOut)
+	}
+	for line := range strings.Lines(errOut) {
+		if strings.HasPrefix(line, "W:") && !strings.Contains(line, "doesn't have the component 'contrib'") {
+			t.Errorf("unexpected warning: %s", line)
+		}
+	}
+	c.plans("acme-a", "1.0")
+}
+
 func TestAptRegistry(t *testing.T) {
 	r := startAptRegistry(t, aptOptions{})
 	hello := aptDeb(t, "hello", "2.10-3", "amd64", "hello")

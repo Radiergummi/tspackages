@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -240,6 +241,41 @@ func TestConcurrentUploadsSameSuite(t *testing.T) {
 			t.Fatalf("suite lists %d members: %v", len(got), names(got))
 		}
 	})
+}
+
+// slowIndex is a driver whose index writes take a while, as on S3.
+type slowIndex struct{ storage.Driver }
+
+func (d slowIndex) PutIfMatch(ctx context.Context, key string, r io.Reader, etag string) (storage.Info, error) {
+	if strings.HasSuffix(key, "/index.json") {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return d.Driver.PutIfMatch(ctx, key, r, etag)
+}
+
+// Many CI jobs uploading to one suite at once all succeed, however long an
+// index write takes.
+func TestManyUploadsSlowIndex(t *testing.T) {
+	e := newStEnv(t, slowIndex{fsDriver(t)})
+	const n = 32
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := range n {
+		wg.Go(func() {
+			_, _, err := e.upload("bookworm", "main", fmt.Sprintf("acme-%d", i), "1.0", "x")
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.members(t, "bookworm"); len(got) != n {
+		t.Fatalf("suite lists %d members", len(got))
+	}
 }
 
 func TestIndexRebuild(t *testing.T) {

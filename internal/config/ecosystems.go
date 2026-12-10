@@ -238,8 +238,8 @@ func noGitSource(eco string) func(Source, []Source, ValidateOptions, func(string
 
 var aptClaimRe = regexp.MustCompile(`^[a-z0-9+.*-]+$`)
 
-// aptSource checks the apt-only keys of one source. A storage claim of "*"
-// is refused because its pin would block every other repository; registry
+// aptSource checks the apt-only keys of one source. A storage claim of only
+// "*" is refused because its pin would block every other repository; registry
 // sources take no claims (clients pin claimed names) and mirror a fixed set of
 // suites, components and architectures verified against a keyring.
 func aptSource(s Source, _ []Source, _ ValidateOptions, add func(string, ...any)) {
@@ -249,8 +249,10 @@ func aptSource(s Source, _ []Source, _ ValidateOptions, add func(string, ...any)
 		if s.Keyring != "" || len(s.Suites) > 0 || len(s.Components) > 0 || len(s.Architectures) > 0 {
 			add("keyring, suites, components and architectures are only supported on apt registry sources")
 		}
-		if slices.Contains(s.Claims, "*") {
-			add(`"*" can't be a storage claim: its pin would block every other repository`)
+		for _, c := range s.Claims {
+			if c != "" && strings.Trim(c, "*") == "" {
+				add("%q can't be a storage claim: its pin would block every other repository", c)
+			}
 		}
 	case "registry":
 		if len(s.Claims) > 0 {

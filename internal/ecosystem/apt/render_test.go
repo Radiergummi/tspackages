@@ -174,7 +174,10 @@ func TestRenderPerCaller(t *testing.T) {
 			if got := idx["main/binary-amd64/Packages"]; !slices.Equal(got, tc.want) {
 				t.Errorf("%s: Packages lists %v, want %v", tc.pattern, got, tc.want)
 			}
-			if len(doc.SHA256) != 2 {
+			if got := idx["main/binary-all/Packages"]; len(got) != 0 {
+				t.Errorf("%s: binary-all lists %v", tc.pattern, got)
+			}
+			if len(doc.SHA256) != 4 {
 				t.Errorf("%s: SHA256 = %+v", tc.pattern, doc.SHA256)
 			}
 			wantFields := "Origin=tspackages Label=hosted Suite=bookworm Codename=bookworm Date= Architectures=all amd64 Components=main Acquire-By-Hash=yes"
@@ -200,8 +203,10 @@ func TestRenderPerCaller(t *testing.T) {
 		if v, _ := doc.Fields.Get("Architectures"); v != "all" {
 			t.Errorf("Architectures = %q", v)
 		}
-		idx := e.checkIndexes(t, none, "bookworm", doc)
-		if pkgs, ok := idx["main/binary-all/Packages"]; !ok || len(pkgs) != 0 || len(idx) != 1 {
+		if v, _ := doc.Fields.Get("Components"); v != "" {
+			t.Errorf("Components = %q", v)
+		}
+		if idx := e.checkIndexes(t, none, "bookworm", doc); len(idx) != 0 {
 			t.Errorf("empty indexes = %v", idx)
 		}
 
@@ -223,6 +228,31 @@ func TestRenderPerCaller(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A component in which the caller may read nothing is not named.
+func TestRenderHidesComponents(t *testing.T) {
+	e := newStEnv(t, fsDriver(t))
+	for _, c := range [][2]string{{"main", "acme-a"}, {"contrib", "acme-b"}} {
+		if _, _, err := e.uploadBytes("bookworm", c[0], testutil.Deb(t, "Package: "+c[1]+"\nVersion: 1.0\nArchitecture: amd64\nMaintainer: A <a@example.com>\nDescription: d\n", testutil.DebOptions{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acc := accFor("acme-a")
+	doc, in := e.release(t, acc, "bookworm")
+	if v, _ := doc.Fields.Get("Components"); v != "main" {
+		t.Errorf("Components = %q", v)
+	}
+	if strings.Contains(string(in), "contrib") {
+		t.Errorf("InRelease names contrib:\n%s", in)
+	}
+	if _, err := e.src.Dist(context.Background(), acc, "bookworm", "contrib/binary-amd64/Packages"); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("contrib index: err = %v, want ErrNotFound", err)
+	}
+	doc, _ = e.release(t, accFor("*"), "bookworm")
+	if v, _ := doc.Fields.Get("Components"); v != "contrib main" {
+		t.Errorf("Components for a reader of both = %q", v)
+	}
 }
 
 func TestRenderStable(t *testing.T) {
@@ -278,7 +308,12 @@ func TestArchAll(t *testing.T) {
 			t.Errorf("%s lists %v, want %v", p, idx[p], want)
 		}
 	}
-	if len(idx) != 2 {
+	// An all-only index for clients of an architecture nothing was built
+	// for: apt reads binary-all because Architectures lists all.
+	if got := idx["main/binary-all/Packages"]; !slices.Equal(got, []string{"acme-data"}) {
+		t.Errorf("binary-all lists %v", got)
+	}
+	if len(idx) != 3 {
 		t.Errorf("indexes = %v", idx)
 	}
 	b, err := e.src.Dist(context.Background(), acc, "bookworm", "main/binary-arm64/Packages")

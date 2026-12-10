@@ -286,6 +286,7 @@ func TestAptSources(t *testing.T) {
 		want string
 	}{
 		"storage star":      {aptEco(npmStore("hosted", "*")), `"*" can't be a storage claim: its pin would block every other repository`},
+		"storage stars":     {aptEco(npmStore("hosted", "**")), `"**" can't be a storage claim: its pin would block every other repository`},
 		"registry claim":    {aptEco(func() Source { s := aptReg("debian"); s.Claims = []string{"acme"}; return s }()), "registry sources take no claims; clients pin claimed names (see /apt/preferences)"},
 		"invalid claim":     {aptEco(npmStore("hosted", "Acme")), "invalid claim"},
 		"overlap":           {aptEco(npmStore("a", "acme-*"), npmStore("b", "acme-tool")), "overlaps claim"},

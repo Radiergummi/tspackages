@@ -35,11 +35,15 @@ type xzGuard struct {
 	r        *bufio.Reader
 	maxDict  int64
 	out      []byte // structure read and checked, not yet passed on
+	buf      []byte // out's backing array, reused by the next step
 	pass     int64  // opaque bytes to pass on before the next structure
 	next     func(*xzGuard) error
 	err      error
 	check    int   // the stream's check size
 	blockLen int64 // bytes of the current block so far, header included
+
+	indexLen  int64  // bytes of the current index so far, indicator included
+	indexLeft uint64 // sizes of index records still to read
 }
 
 func (g *xzGuard) Read(p []byte) (int, error) {
@@ -65,10 +69,16 @@ func (g *xzGuard) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// take reads n bytes of structure and queues them for the decoder.
+// take reads n bytes of structure and queues them for the decoder. A step
+// starts with out drained and reuses buf, so memory stays at the largest
+// step's structure however many steps there are.
 func (g *xzGuard) take(n int) ([]byte, error) {
+	if len(g.out) == 0 {
+		g.out = g.buf[:0]
+	}
 	start := len(g.out)
 	g.out = append(g.out, make([]byte, n)...)
+	g.buf = g.out // out is only sliced from the front by Read, between steps
 	if _, err := io.ReadFull(g.r, g.out[start:]); err != nil {
 		if errors.Is(err, io.EOF) {
 			err = io.ErrUnexpectedEOF
@@ -190,25 +200,34 @@ func (g *xzGuard) chunk() error {
 	return nil
 }
 
-// index reads the index, whose indicator byte take has read, and the
-// stream footer.
+// index reads the number of records of the index, whose indicator byte take
+// has read; indexRecords reads the records.
 func (g *xzGuard) index() error {
-	size := int64(1)
 	records, n, err := g.uvarint()
 	if err != nil {
 		return err
 	}
-	size += int64(n)
-	for range 2 * records {
-		if _, n, err = g.uvarint(); err != nil {
+	g.indexLen, g.indexLeft = 1+int64(n), 2*records
+	g.next = (*xzGuard).indexRecords
+	return nil
+}
+
+// indexRecords reads one size of an index record per call, so a long index
+// is passed on as it is read, then the index's end and the stream footer.
+func (g *xzGuard) indexRecords() error {
+	if g.indexLeft == 0 {
+		if _, err := g.take(int((4-g.indexLen%4)%4) + 4 + 12); err != nil { // padding, CRC32, footer
 			return err
 		}
-		size += int64(n)
+		g.next = (*xzGuard).streamPadding
+		return nil
 	}
-	if _, err := g.take(int((4-size%4)%4) + 4 + 12); err != nil { // padding, CRC32, footer
+	_, n, err := g.uvarint()
+	if err != nil {
 		return err
 	}
-	g.next = (*xzGuard).streamPadding
+	g.indexLen += int64(n)
+	g.indexLeft--
 	return nil
 }
 

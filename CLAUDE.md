@@ -239,8 +239,8 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   plain-text body (Maven reads a problem+json `404` as a transfer error);
   other errors are problem+json. Never answer `401`; deny is `403`.
 - apt: claims and `apt:` rules are `*` or patterns of `[a-z0-9+.-]` and
-  `*`, matched against the package name; a `storage` claim can't be a bare
-  `*` (its pin would block every package of every other repository), and
+  `*`, matched against the package name; a `storage` claim can't be made
+  only of `*` (its pin would block every package of every other repository), and
   none may overlap another's. Each source is its own repository, so
   `registry` sources take no claims and "at most one unclaimed source"
   doesn't apply; apt merges versions across repositories on the client, so
@@ -249,7 +249,8 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   protected. A package name claimed by any `storage` source is `404` on
   every `registry` source and is never fetched upstream. Claims are public.
   Reads: a `storage` source's indexes need any `apt:` read rule and list
-  only the packages the caller may read; the signed `Release` is rendered
+  only the packages the caller may read, and the signed `Release` names
+  only the components and architectures of those; it is rendered
   once per visible set and cached keyed by the set and bound to the
   signing key's fingerprint; a download needs a rule for its package (else
   `404`, so names stay hidden). On `registry` sources any `apt:` read rule
@@ -272,7 +273,8 @@ S3 tests run only with `TSP_TEST_S3_ENDPOINT` pointing at a MinIO
   rollback. Index and pool files are served only when the verified
   `Release` or `Packages` lists them, and are verified by SHA-256 before
   caching; only configured suites, components and architectures are
-  served. Every key segment goes through `storage.EscapeSegment`, so
+  served (an architecture named by a directory or file name, such as
+  `binary-<arch>` or `Contents-<arch>.gz`, included). Every key segment goes through `storage.EscapeSegment`, so
   names and versions are at most 156 bytes. Never answer `401`; deny is
   `403`, errors have plain-text bodies.
 - Web interface: every package, version, file, dependency link and

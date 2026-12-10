@@ -231,7 +231,7 @@ func (s *RegistrySource) Release(ctx context.Context, _ ReadAccess, suite, which
 // Dist serves a file the verified Release lists below dists/<suite>/.
 func (s *RegistrySource) Dist(ctx context.Context, _ ReadAccess, suite, rel string) (Blob, error) {
 	miss := fmt.Errorf("%w: %s/%s", resolve.ErrNotFound, suite, rel)
-	if !s.suites[suite] || !s.allowedDir(path.Dir(rel)) {
+	if !s.suites[suite] || !s.allowedPath(rel) {
 		return Blob{}, miss
 	}
 	st, err := s.current(ctx, suite)
@@ -254,42 +254,65 @@ func (s *RegistrySource) Dist(ctx context.Context, _ ReadAccess, suite, rel stri
 func (s *RegistrySource) ByHash(ctx context.Context, _ ReadAccess, suite, rel, sum string) (Blob, error) {
 	miss := fmt.Errorf("%w: %s/%s", resolve.ErrNotFound, suite, rel)
 	dir, ok := strings.CutSuffix(rel, "/by-hash/SHA256/"+sum)
-	if !ok || !isHex64(sum) || !s.suites[suite] || !s.allowedDir(dir) {
+	if !ok || !isHex64(sum) || !s.suites[suite] || !s.allowedPath(dir+"/") {
 		return Blob{}, miss
 	}
 	st, err := s.current(ctx, suite)
 	if err != nil {
 		return Blob{}, err
 	}
+	// The listed file's name tells its architecture where dir does not.
 	fh, ok := st.hashes[[2]string{dir, sum}]
-	if !ok {
+	if !ok || !s.allowedPath(fh.Path) {
 		return Blob{}, miss
 	}
-	body, size, _, err := s.openListed(ctx, suite, st, fh)
+	// Fetched the way the Release that lists it says: a previous Release's
+	// file may be by hash although the current Release turned that off.
+	listing := st
+	if cur, inCur := st.files[fh.Path]; (!inCur || cur.SHA256 != sum) && st.prev != nil {
+		listing = st.prev
+	}
+	body, size, _, err := s.openListed(ctx, suite, listing, fh)
 	if err != nil {
 		return Blob{}, err
 	}
 	return Blob{Body: body, Size: size, ETag: `"` + sum + `"`, Immutable: true}, nil
 }
 
-// allowedDir reports whether dir, a directory below dists/<suite>/ ("." for
-// the suite itself), is in a configured component and names no
-// binary-<arch> directory of an architecture not configured ("all" always
-// is).
-func (s *RegistrySource) allowedDir(dir string) bool {
-	if dir == "." {
-		return true
-	}
-	segs := strings.Split(dir, "/")
-	if !slices.Contains(s.cfg.Components, segs[0]) {
+// allowedPath reports whether rel, a path below dists/<suite>/, is in a
+// configured component (or at the suite's top) and names no architecture
+// that is not configured ("all" always is), in a directory
+// (binary-<arch>, installer-<arch>) or a file name (Contents-<arch>,
+// Contents-udeb-<arch>, Components-<arch>, Commands-<arch>, compressed or
+// not).
+func (s *RegistrySource) allowedPath(rel string) bool {
+	segs := strings.Split(rel, "/")
+	if len(segs) > 1 && !slices.Contains(s.cfg.Components, segs[0]) {
 		return false
 	}
-	for _, seg := range segs[1:] {
-		if arch, ok := strings.CutPrefix(seg, "binary-"); ok && !slices.Contains(s.archs, arch) {
+	for _, seg := range segs {
+		if arch, ok := archOf(seg); ok && !slices.Contains(s.archs, arch) {
 			return false
 		}
 	}
 	return true
+}
+
+// archPrefixes are the names before "-<arch>" of the dists directories and
+// files of one architecture; a longer prefix comes before one it extends.
+var archPrefixes = []string{"binary-", "installer-", "Contents-udeb-", "Contents-", "Components-", "Commands-"}
+
+// archOf returns the architecture a dists path segment names, if any.
+func archOf(seg string) (string, bool) {
+	for _, ext := range []string{".gz", ".xz", ".bz2", ".lzma", ".zst", ".yml"} {
+		seg = strings.TrimSuffix(seg, ext)
+	}
+	for _, p := range archPrefixes {
+		if arch, ok := strings.CutPrefix(seg, p); ok {
+			return arch, true
+		}
+	}
+	return "", false
 }
 
 // Pool serves a file the pool lookup lists, unless a storage source claims

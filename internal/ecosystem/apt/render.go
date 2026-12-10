@@ -267,7 +267,7 @@ func (s *StorageSource) current(ctx context.Context, acc ReadAccess, suite strin
 		}
 		last = r.date
 	}
-	r, err := s.render(context.WithoutCancel(ctx), suite, id, viewer, last, ms, visible)
+	r, err := s.render(context.WithoutCancel(ctx), suite, id, viewer, last, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,8 @@ func (s *StorageSource) current(ctx context.Context, acc ReadAccess, suite strin
 	return r, nil
 }
 
-// viewerStripe maps a viewer key (hex sha256) to its render lock.
+// viewerStripe maps a hex sha256 key (of a viewer, or of a suite) to its
+// lock stripe.
 func viewerStripe(viewer string) int {
 	b, _ := hex.DecodeString(viewer[:2]) // viewer is hex
 	return int(b[0]) % renderLockStripes
@@ -302,14 +303,13 @@ func renderingID(suite, etag string, visible []member, fingerprint string) strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// render builds the rendering id of visible, a subset of the suite's
-// members ms in suite order, for viewer, and dates and signs its Release;
+// render builds the rendering id of visible, the members of suite the
+// viewer may read in suite order, and dates and signs its Release;
 // last is the Date of the viewer's rendering in memory, if any.
-func (s *StorageSource) render(ctx context.Context, suite, id, viewer string, last time.Time, ms, visible []member) (*rendering, error) {
+func (s *StorageSource) render(ctx context.Context, suite, id, viewer string, last time.Time, visible []member) (*rendering, error) {
+	// Components and architectures are those of visible members only: a
+	// Release must not reveal a component the viewer can read nothing in.
 	var comps, archs []string
-	for _, m := range ms {
-		comps = append(comps, m.Component)
-	}
 	r := &rendering{id: id, indexes: map[string][]byte{}, members: map[string][]string{}}
 	stanzas := make([][]byte, len(visible))
 	for i, m := range visible {
@@ -320,6 +320,7 @@ func (s *StorageSource) render(ctx context.Context, suite, id, viewer string, la
 			continue
 		}
 		stanzas[i] = b.Bytes()
+		comps = append(comps, m.Component)
 		if m.Deb.Arch != "all" {
 			archs = append(archs, m.Deb.Arch)
 		}
@@ -328,10 +329,10 @@ func (s *StorageSource) render(ctx context.Context, suite, id, viewer string, la
 	comps = slices.Compact(comps)
 	slices.Sort(archs)
 	archs = slices.Compact(archs)
-	indexArchs := archs
-	if len(indexArchs) == 0 {
-		indexArchs = []string{"all"}
-	}
+	// binary-all is always there: Architectures lists all, so apt reads it
+	// on every architecture, also one nothing was built for. Each
+	// binary-<arch> repeats the all packages for clients that skip it.
+	indexArchs := append([]string{"all"}, archs...)
 
 	var hashes []FileHash
 	for _, comp := range comps {
@@ -363,7 +364,7 @@ func (s *StorageSource) render(ctx context.Context, suite, id, viewer string, la
 	doc := ReleaseDoc{
 		Fields: Stanza{
 			{"Origin", "tspackages"}, {"Label", s.name}, {"Suite", suite}, {"Codename", suite}, {"Date", ""},
-			{"Architectures", strings.Join(append([]string{"all"}, archs...), " ")},
+			{"Architectures", strings.Join(indexArchs, " ")},
 			{"Components", strings.Join(comps, " ")}, {"Acquire-By-Hash", ""},
 		},
 		ByHash: true, SHA256: hashes,

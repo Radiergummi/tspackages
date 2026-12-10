@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -180,8 +181,9 @@ type pubOpts struct {
 	date, validUntil time.Time
 	signer           *openpgp.Entity // nil: e.key
 	noInRelease      bool
-	noByHash         bool   // no Acquire-By-Hash, no by-hash files
-	suite            string // the Suite and Codename fields; "": regSuite
+	noByHash         bool              // no Acquire-By-Hash, no by-hash files
+	suite            string            // the Suite and Codename fields; "": regSuite
+	extra            map[string][]byte // more files below dists/<suite>/, listed
 }
 
 // publish puts the repository on the upstream: pool files, the Packages
@@ -213,15 +215,22 @@ func (e *regEnv) publish(t *testing.T, o pubOpts) []byte {
 		rel.WriteString("Acquire-By-Hash: yes\n")
 	}
 	rel.WriteString("SHA256:\n")
-	for _, f := range []struct {
+	files := []struct {
 		p string
 		b []byte
-	}{{pkgsPath, plain}, {pkgsGz, gz}} {
+	}{{pkgsPath, plain}, {pkgsGz, gz}}
+	for _, p := range slices.Sorted(maps.Keys(o.extra)) {
+		files = append(files, struct {
+			p string
+			b []byte
+		}{p, o.extra[p]})
+	}
+	for _, f := range files {
 		sum := hexSHA256(f.b)
 		fmt.Fprintf(&rel, " %s %d %s\n", sum, len(f.b), f.p)
 		e.up.set("dists/"+regSuite+"/"+f.p, f.b)
 		if !o.noByHash {
-			e.up.set("dists/"+regSuite+"/"+path.Dir(f.p)+"/by-hash/SHA256/"+sum, f.b)
+			e.up.set(path.Join("dists", regSuite, path.Dir(f.p), "by-hash/SHA256", sum), f.b)
 		}
 	}
 	s := signer(t, o.signer)
@@ -525,6 +534,26 @@ func TestRegistryByHashPrevious(t *testing.T) {
 	}
 }
 
+// A previous Release's file is fetched the way that Release says: by hash
+// when it had Acquire-By-Hash, even after the upstream turned it off (its
+// canonical path then holds the new bytes).
+func TestRegistryByHashPreviousAfterByHashOff(t *testing.T) {
+	e := newRegEnv(t)
+	e.publish(t, pubOpts{})
+	ctx := context.Background()
+	body(t)(e.src.Release(ctx, anyAcc, regSuite, "InRelease"))
+	oldGz := testutil.Gzip(t, e.packages())
+	old := hexSHA256(oldGz)
+
+	e.debs["pool/main/n/new/new_1.0_amd64.deb"] = []byte("new")
+	e.publish(t, pubOpts{date: e.clock, noByHash: true})
+	e.clock = e.clock.Add(2 * time.Hour)
+	body(t)(e.src.Release(ctx, anyAcc, regSuite, "InRelease"))
+	if got := body(t)(e.src.ByHash(ctx, anyAcc, regSuite, "main/binary-amd64/by-hash/SHA256/"+old, old)); string(got) != string(oldGz) {
+		t.Error("by-hash file of the previous Release not served")
+	}
+}
+
 func TestRegistryClaimedName(t *testing.T) {
 	e := newRegEnv(t)
 	e.publish(t, pubOpts{})
@@ -605,6 +634,43 @@ func TestRegistryUnlisted(t *testing.T) {
 	}
 	if n := e.up.count("pool/main/x/xyz/xyz_1.0_amd64.deb"); n != 0 {
 		t.Errorf("unlisted pool path fetched upstream %d times", n)
+	}
+}
+
+func TestRegistryUnconfiguredArch(t *testing.T) {
+	e := newRegEnv(t)
+	served := []string{"main/Contents-amd64.gz", "main/Contents-all.gz", "Contents-amd64.gz", "main/i18n/Translation-en",
+		"main/Contents-udeb-amd64.gz", "main/dep11/Components-amd64.yml.gz", "main/installer-amd64/current/images/SHA256SUMS"}
+	refused := []string{"main/Contents-arm64.gz", "main/Contents-udeb-arm64.gz", "Contents-arm64.gz",
+		"main/dep11/Components-arm64.yml.gz", "main/cnf/Commands-arm64.xz", "main/installer-arm64/current/images/SHA256SUMS",
+		"main/debian-installer/binary-arm64/Packages", "main/Contents-source.gz"}
+	extra := map[string][]byte{}
+	for _, p := range slices.Concat(served, refused) {
+		extra[p] = []byte("file " + p)
+	}
+	e.publish(t, pubOpts{extra: extra})
+	ctx := context.Background()
+	for _, rel := range served {
+		if _, err := e.src.Dist(ctx, anyAcc, regSuite, rel); err != nil {
+			t.Errorf("Dist(%s): %v", rel, err)
+		}
+	}
+	for _, rel := range refused {
+		if _, err := e.src.Dist(ctx, anyAcc, regSuite, rel); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("Dist(%s): err = %v, want ErrNotFound", rel, err)
+		}
+		sum := hexSHA256(extra[rel])
+		if _, err := e.src.ByHash(ctx, anyAcc, regSuite, path.Join(path.Dir(rel), "by-hash/SHA256", sum), sum); !errors.Is(err, resolve.ErrNotFound) {
+			t.Errorf("ByHash(%s): err = %v, want ErrNotFound", rel, err)
+		}
+		if n := e.up.count("dists/" + regSuite + "/" + rel); n != 0 {
+			t.Errorf("%s fetched upstream %d times", rel, n)
+		}
+	}
+	for _, r := range e.up.requests() {
+		if strings.Contains(r, "/by-hash/") && strings.Contains(r, "arm64") {
+			t.Errorf("unconfigured architecture fetched upstream: %s", r)
+		}
 	}
 }
 

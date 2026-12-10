@@ -6,9 +6,9 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/records"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
@@ -21,10 +21,26 @@ import (
 type catalog struct {
 	sources []*StorageSource
 
-	mu sync.Mutex
-	// files holds what the catalog needs of each sidecar, by key. A stored
-	// file never changes, so each is read once.
-	files map[string]catFile
+	// files holds what the catalog needs of each sidecar, by key, at most
+	// maxCatalogBytes. A stored file never changes, so one kept is not read
+	// again.
+	files *lru.Cache[catFile]
+}
+
+// maxCatalogBytes caps the sidecars the catalog keeps in memory.
+const maxCatalogBytes = 16 << 20
+
+// memSize estimates f's memory.
+func (f catFile) memSize() int64 {
+	n := 256 + len(f.etag) + len(f.deb.Name) + len(f.deb.Version) + len(f.deb.Arch) + len(f.sha256) +
+		len(f.uploader.Login) + len(f.uploader.NodeName) + len(f.uploader.NodeStableID)
+	for _, t := range f.uploader.Tags {
+		n += 16 + len(t)
+	}
+	for _, fl := range f.fields {
+		n += 32 + len(fl.Name) + len(fl.Value)
+	}
+	return int64(n)
 }
 
 // catFile is one stored .deb as the catalog sees it.
@@ -44,7 +60,7 @@ var catalogFields = []string{"Description", "Homepage", "Depends", "Pre-Depends"
 // NewCatalog returns the catalog of the storage sources among sources, in
 // their order. Registry sources are not listed.
 func NewCatalog(sources []Source) web.Catalog {
-	c := &catalog{files: map[string]catFile{}}
+	c := &catalog{files: lru.New(maxCatalogBytes, catFile.memSize)}
 	for _, s := range sources {
 		if s, ok := s.(*StorageSource); ok {
 			c.sources = append(c.sources, s)
@@ -67,9 +83,7 @@ func (c *catalog) list(ctx context.Context, s *StorageSource, prefix string) ([]
 		if len(parts) != 4 || parts[3] != "deb.json" {
 			continue
 		}
-		c.mu.Lock()
-		f, ok := c.files[info.Key]
-		c.mu.Unlock()
+		f, ok := c.files.Get(info.Key)
 		if ok && f.etag == info.ETag {
 			out = append(out, f)
 			continue
@@ -79,9 +93,7 @@ func (c *catalog) list(ctx context.Context, s *StorageSource, prefix string) ([]
 			continue
 		}
 		f.etag = info.ETag
-		c.mu.Lock()
-		c.files[info.Key] = f
-		c.mu.Unlock()
+		c.files.Put(info.Key, f)
 		out = append(out, f)
 	}
 	return out, nil
@@ -240,29 +252,28 @@ func extendedDescription(d string) string {
 }
 
 // suites lists the "suite/component"s that files, one version's, are
-// members of, sorted. One that only some of the files are in names their
-// architectures: "testing/main (arm64)".
+// members of, sorted, from the files' markers. One that only some of the
+// files are in names their architectures: "testing/main (arm64)".
 func suites(ctx context.Context, s *StorageSource, files []catFile) ([]string, error) {
-	d := files[0].deb
-	nameSeg, versionSeg := storage.EscapeSegment(d.Name), storage.EscapeSegment(StripEpoch(d.Version))
-	prefix := "apt/" + s.name + "/dists/"
 	in := map[string][]string{} // suite/component: architectures
-	for info, err := range s.d.List(ctx, prefix) {
-		if err != nil {
-			return nil, err
+	for _, f := range files {
+		prefix := poolPrefix(s.name, f.deb) + "suites/"
+		for info, err := range s.d.List(ctx, prefix) {
+			if err != nil {
+				return nil, err
+			}
+			// <suite>/<component>
+			parts := strings.Split(strings.TrimPrefix(info.Key, prefix), "/")
+			if len(parts) != 2 {
+				continue
+			}
+			suite, serr := storage.UnescapeSegment(parts[0])
+			component, cerr := storage.UnescapeSegment(parts[1])
+			if serr != nil || cerr != nil {
+				continue
+			}
+			in[suite+"/"+component] = append(in[suite+"/"+component], f.deb.Arch)
 		}
-		// <suite>/<component>/members/<name>/<version>/<arch>
-		parts := strings.Split(strings.TrimPrefix(info.Key, prefix), "/")
-		if len(parts) != 6 || parts[2] != "members" || parts[3] != nameSeg || parts[4] != versionSeg {
-			continue
-		}
-		suite, serr := storage.UnescapeSegment(parts[0])
-		component, cerr := storage.UnescapeSegment(parts[1])
-		arch, aerr := storage.UnescapeSegment(parts[5])
-		if serr != nil || cerr != nil || aerr != nil {
-			continue
-		}
-		in[suite+"/"+component] = append(in[suite+"/"+component], arch)
 	}
 	var out []string
 	for sc, archs := range in {

@@ -3,11 +3,18 @@ package apt
 import (
 	"context"
 	"errors"
+	"io"
+	"iter"
 	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/radiergummi/tspackages/internal/lru"
 	"github.com/radiergummi/tspackages/internal/resolve"
+	"github.com/radiergummi/tspackages/internal/storage"
 	"github.com/radiergummi/tspackages/internal/testutil"
 	"github.com/radiergummi/tspackages/internal/web"
 )
@@ -128,7 +135,7 @@ func TestCatalogPackage(t *testing.T) {
 	}
 }
 
-// A new upload shows on the next refresh; each stored file is read once.
+// A new upload shows on the next refresh.
 func TestCatalogRefresh(t *testing.T) {
 	e := newStEnv(t, fsDriver(t))
 	e.uploadControl(t, toolControl("1.0", "all"))
@@ -139,9 +146,6 @@ func TestCatalogRefresh(t *testing.T) {
 	e.uploadControl(t, toolControl("1.1", "all"))
 	if s := summaryOf(t, cat, "acme-tool"); s.Latest != "1.1" {
 		t.Errorf("after an upload, summary = %+v", s)
-	}
-	if n := len(cat.files); n != 2 {
-		t.Errorf("%d files cached, want 2", n)
 	}
 }
 
@@ -209,7 +213,8 @@ func TestCatalogReadme(t *testing.T) {
 // some of its architectures are in names them.
 func TestCatalogSuites(t *testing.T) {
 	ctx := context.Background()
-	e := newStEnv(t, fsDriver(t))
+	d := &listLog{Driver: fsDriver(t)}
+	e := newStEnv(t, d)
 	put := func(suite, component, ctl string) {
 		t.Helper()
 		if _, _, err := e.uploadBytes(suite, component, testutil.Deb(t, ctl, testutil.DebOptions{})); err != nil {
@@ -226,6 +231,7 @@ func TestCatalogSuites(t *testing.T) {
 	put("experimental", "main", "Package: acme-tool-extra\nVersion: 1.0\nArchitecture: all\nMaintainer: A <a@example.com>\nDescription: d\n")
 	cat := NewCatalog([]Source{e.src})
 
+	d.prefixes = nil
 	v, err := cat.Version(ctx, "acme-tool", "1.0")
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +239,79 @@ func TestCatalogSuites(t *testing.T) {
 	if want := []string{"stable/main", "testing/contrib", "testing/main (arm64)"}; !slices.Equal(v.Suites, want) {
 		t.Errorf("suites %q, want %q", v.Suites, want)
 	}
+	// Only the version's own files are listed, never every suite's members.
+	for _, p := range d.prefixes {
+		if !strings.HasPrefix(p, "apt/hosted/pool/"+storage.EscapeSegment("acme-tool")+"/") {
+			t.Errorf("listed %s", p)
+		}
+	}
+
+	// A membership whose marker an interrupted upload left unwritten is
+	// shown once the upload is retried.
+	marker := markerKey("hosted", "stable", "main", Deb{Name: "acme-tool", Version: "1.0", Arch: "amd64"})
+	if _, err := e.d.Stat(ctx, marker); err != nil {
+		t.Fatalf("marker %s: %v", marker, err)
+	}
+	if err := e.d.Delete(ctx, marker); err != nil {
+		t.Fatal(err)
+	}
+	put("stable", "main", amd)
+	if v, err := cat.Version(ctx, "acme-tool", "1.0"); err != nil || !slices.Contains(v.Suites, "stable/main") {
+		t.Errorf("after a retry: suites %q, %v", v.Suites, err)
+	}
 	if v, err := cat.Version(ctx, "acme-tool", "1.1"); err != nil || !slices.Equal(v.Suites, []string{"unstable/main"}) {
 		t.Errorf("1.1 suites %q, %v", v.Suites, err)
+	}
+}
+
+// listLog is a driver that records the prefixes it is asked to list.
+type listLog struct {
+	storage.Driver
+	mu       sync.Mutex
+	prefixes []string
+}
+
+func (d *listLog) List(ctx context.Context, prefix string) iter.Seq2[storage.Info, error] {
+	d.mu.Lock()
+	d.prefixes = append(d.prefixes, prefix)
+	d.mu.Unlock()
+	return d.Driver.List(ctx, prefix)
+}
+
+// sidecarReads is a driver that counts reads of sidecars.
+type sidecarReads struct {
+	storage.Driver
+	n atomic.Int64
+}
+
+func (d *sidecarReads) Get(ctx context.Context, key string) (io.ReadCloser, storage.Info, error) {
+	if strings.HasSuffix(key, "/deb.json") {
+		d.n.Add(1)
+	}
+	return d.Driver.Get(ctx, key)
+}
+
+// The sidecars the catalog keeps are bounded: one dropped is read again.
+func TestCatalogBounded(t *testing.T) {
+	d := &sidecarReads{Driver: fsDriver(t)}
+	e := newStEnv(t, d)
+	for _, v := range []string{"1.0", "1.1", "1.2"} {
+		e.uploadControl(t, toolControl(v, "amd64"))
+	}
+	for _, tc := range []struct {
+		max       int64
+		wantReads int64
+	}{{maxCatalogBytes, 3}, {1, 6}} {
+		cat := NewCatalog([]Source{e.src}).(*catalog)
+		cat.files = lru.New(tc.max, catFile.memSize)
+		d.n.Store(0)
+		for range 2 {
+			if s := summaryOf(t, cat, "acme-tool"); s.Latest != "1.2" {
+				t.Fatalf("summary = %+v", s)
+			}
+		}
+		if got := d.n.Load(); got != tc.wantReads {
+			t.Errorf("max %d: %d sidecar reads, want %d", tc.max, got, tc.wantReads)
+		}
 	}
 }

@@ -42,6 +42,7 @@ const (
 //	apt/<src>/pool/<name>/<version>/<arch>/deb        the file
 //	apt/<src>/pool/<name>/<version>/<arch>/deb.json   its sidecar
 //	apt/<src>/pool/<name>/<version>/<arch>/~claim     the sha256 of the first upload
+//	apt/<src>/pool/<name>/<version>/<arch>/suites/<suite>/<component>   empty: the file is in the suite (for the web interface)
 //	apt/<src>/dists/<suite>/<component>/members/<name>/<version>/<arch>   empty: the file is in the suite
 //	apt/<src>/dists/<suite>/index.json                {"members": [...]}
 //
@@ -61,6 +62,10 @@ type StorageSource struct {
 	// renderLocks serialize the renderings of a viewer (each viewer maps to
 	// one lock), so a viewer's Dates rise in the order they are served.
 	renderLocks [renderLockStripes]chan struct{}
+	// indexLocks serialize this instance's updates of a suite's index (each
+	// suite maps to one lock), so concurrent uploads queue instead of
+	// using up their If-Match retries against each other.
+	indexLocks [renderLockStripes]chan struct{}
 }
 
 var _ Uploader = (*StorageSource)(nil)
@@ -75,6 +80,7 @@ func NewStorageSource(name string, claims []string, d storage.Driver, cache *sto
 		rendered: lru.New(maxRenderedBytes, (*rendering).size)}
 	for i := range s.renderLocks {
 		s.renderLocks[i] = make(chan struct{}, 1)
+		s.indexLocks[i] = make(chan struct{}, 1)
 	}
 	return s
 }
@@ -160,6 +166,12 @@ func memberKey(src, suite, component string, d Deb) string {
 	return suitePrefix(src, suite) + storage.EscapeSegment(component) + "/members/" + memberSegments(d)
 }
 
+// markerKey is memberKey seen from the file: it lists a file's suites
+// without listing every suite's members.
+func markerKey(src, suite, component string, d Deb) string {
+	return poolPrefix(src, d) + "suites/" + storage.EscapeSegment(suite) + "/" + storage.EscapeSegment(component)
+}
+
 // Upload stores body, a file ctl describes, and lists it in suite/component.
 // The same bytes again are a success (created false) that completes whatever
 // an earlier attempt left undone; other bytes are ErrExists. The writes run
@@ -235,6 +247,11 @@ func (s *StorageSource) Upload(ctx context.Context, c identity.Caller, suite, co
 		if _, err := s.d.PutIfAbsent(wctx, mk, bytes.NewReader(nil)); err != nil && !errors.Is(err, storage.ErrExists) {
 			return false, err
 		}
+	}
+	// Written after the member, so a marker never names a suite the file
+	// isn't in; a retry writes one an interrupted upload left out.
+	if _, err := s.d.PutIfAbsent(wctx, markerKey(s.name, suite, component, d), bytes.NewReader(nil)); err != nil && !errors.Is(err, storage.ErrExists) {
+		return false, err
 	}
 	im := indexMember{Component: component, Name: d.Name, Version: d.Version, Arch: d.Arch,
 		Fields: sc.Fields, Size: sc.Size, SHA256: sc.SHA256, Uploaded: sc.Uploaded}
@@ -400,6 +417,13 @@ func (s *StorageSource) scan(ctx context.Context, suite string) ([]indexMember, 
 // was already in it.
 func (s *StorageSource) addToIndex(ctx context.Context, suite string, im indexMember) error {
 	key := suitePrefix(s.name, suite) + "index.json"
+	lock := s.indexLocks[viewerStripe(hexSHA256([]byte(suite)))]
+	select {
+	case lock <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-lock }()
 	return s.update(ctx, key, func() ([]byte, string, bool, error) {
 		idx, etag, rebuilt, err := s.readIndex(ctx, suite)
 		if err != nil {
