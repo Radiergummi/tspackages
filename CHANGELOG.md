@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 
 - apt repositories at `/apt/<source>/`: hosted `.deb` uploads with
@@ -277,7 +279,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The status page, `/readyz` and `/metrics` need a capability rule with at
   least one entry; an empty `{}` grant no longer opens them.
 
-[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Radiergummi/tspackages/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Radiergummi/tspackages/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Radiergummi/tspackages/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Radiergummi/tspackages/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Radiergummi/tspackages/compare/v0.2.0...v0.3.0
