@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/radiergummi/tspackages/internal/config"
 	"github.com/radiergummi/tspackages/internal/gitmirror"
 	"github.com/radiergummi/tspackages/internal/testutil"
@@ -519,6 +520,64 @@ func TestBuildServesCatalog(t *testing.T) {
 	}
 }
 
+// apt's storage sources are listed too: an uploaded .deb has a package and a
+// version page, and a package the caller may not read stays hidden.
+func TestBuildServesAPTCatalog(t *testing.T) {
+	priv, _ := testutil.PGPKey(t, "apt")
+	cfg := fsConfig(t)
+	cfg.Ecosystems["apt"] = config.Ecosystem{
+		SigningKey: priv,
+		Sources:    []config.Source{{Name: "hosted", Type: "storage", Claims: []string{"acme-*"}, Store: "main"}},
+	}
+	h, start, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{"read":["apt:acme-tool"],"write":["apt:acme-*"]}`), nil, quiet, Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool []byte
+	for _, name := range []string{"acme-tool", "acme-secret"} {
+		deb := testutil.Deb(t, "Package: "+name+"\nVersion: 1:1.0\nArchitecture: all\nMaintainer: A <a@example.com>\n"+
+			"Depends: libc6 (>= 2.34)\nDescription: The "+name+"\n More.\n", testutil.DebOptions{})
+		if name == "acme-tool" {
+			tool = deb
+		}
+		if w := do(h, "PUT", "/apt/hosted/stable/main/"+name+"_1.0_all.deb", bytes.NewReader(deb)); w.Code != http.StatusCreated {
+			t.Fatalf("PUT %s = %d %s", name, w.Code, w.Body)
+		}
+	}
+	startLoops(t, start)
+	home := eventually(t, "the package on the start page", func() *httptest.ResponseRecorder { return do(h, "GET", "/", nil) },
+		func(w *httptest.ResponseRecorder) bool {
+			return w.Code == http.StatusOK && strings.Contains(w.Body.String(), "acme-tool")
+		})
+	if !strings.Contains(home.Body.String(), `href="/packages/apt/acme-tool"`) || strings.Contains(home.Body.String(), "acme-secret") {
+		t.Errorf("start page:\n%s", home.Body)
+	}
+	pkg := do(h, "GET", "/packages/apt/acme-tool", nil)
+	if text := testutil.PageText(pkg.Body.String()); pkg.Code != http.StatusOK || !strings.Contains(text, "sudo apt install acme-tool=1:1.0") ||
+		!strings.Contains(text, "The acme-tool") {
+		t.Fatalf("package page = %d:\n%s", pkg.Code, text)
+	}
+	if w := do(h, "GET", "/packages/apt/acme-tool?tab=requires", nil); !strings.Contains(testutil.PageText(w.Body.String()), "libc6 >= 2.34") {
+		t.Errorf("requires tab = %d:\n%s", w.Code, testutil.PageText(w.Body.String()))
+	}
+	version := do(h, "GET", "/packages/apt/acme-tool?version=1:1.0", nil)
+	sum := sha256.Sum256(tool)
+	if version.Code != http.StatusOK || !strings.Contains(version.Body.String(), hex.EncodeToString(sum[:])) ||
+		!strings.Contains(version.Body.String(), "acme-tool_1.0_all.deb") {
+		t.Fatalf("version page = %d, or it lacks the file and its sha256:\n%s", version.Code, version.Body)
+	}
+	if !strings.Contains(version.Body.String(), "<h2>Readme</h2>") || !strings.Contains(version.Body.String(), "<pre>More.\n</pre>") {
+		t.Errorf("version page lacks the extended description as its readme:\n%s", version.Body)
+	}
+	if !strings.Contains(version.Body.String(), "<dt>Suites</dt><dd>stable/main</dd>") {
+		t.Errorf("version page lacks the suite it was uploaded to:\n%s", version.Body)
+	}
+	hidden, missing := do(h, "GET", "/packages/apt/acme-secret", nil), do(h, "GET", "/packages/apt/acme-nope", nil)
+	if hidden.Code != http.StatusNotFound || hidden.Body.String() != missing.Body.String() {
+		t.Errorf("unreadable package = %d, and its page differs from a missing one's", hidden.Code)
+	}
+}
+
 // tailnetConn reports a Tailscale address as its remote end, as a tsnet
 // connection to a tailnet host does.
 type tailnetConn struct{ net.Conn }
@@ -689,5 +748,78 @@ func TestBuildGHESNeedsDialer(t *testing.T) {
 	_, _, err := Build(t.Context(), cfg, testutil.NewWho(testCap), nil, quiet, Hooks{})
 	if err == nil || err.Error() != `pypi source "gh": GitHub Enterprise Server needs the tailnet dialer` {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestBuildAPT(t *testing.T) {
+	priv, _ := testutil.PGPKey(t, "apt")
+	// A binary keyring that ends in 0x0a, which ${file:} expansion would trim.
+	var bin []byte
+	for bin == nil || bin[len(bin)-1] != '\n' {
+		_, pub := testutil.PGPKey(t, "upstream")
+		blk, err := armor.Decode(strings.NewReader(pub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bin, err = io.ReadAll(blk.Body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keyringPath := filepath.Join(t.TempDir(), "keyring.gpg")
+	if err := os.WriteFile(keyringPath, bin, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fsConfig(t)
+	cfg.Ecosystems["apt"] = config.Ecosystem{
+		SigningKey: priv,
+		Sources: []config.Source{
+			{Name: "hosted", Type: "storage", Claims: []string{"example-*"}, Store: "main"},
+			{Name: "debian", Type: "registry", URL: "https://deb.debian.org/debian/", FetchHosts: []string{"deb.debian.org"},
+				Keyring: keyringPath, Suites: []string{"bookworm"}, Components: []string{"main"}, Architectures: []string{"amd64"}},
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h, start, err := Build(ctx, cfg, testutil.NewWho(testCap, `{"read":["apt:example-*"]}`), nil, quiet, Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go start(ctx)
+	if w := do(h, "GET", "/apt/key.asc", nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /apt/key.asc = %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "GET", "/setup/apt", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "https://example.com/apt/hosted/") {
+		t.Fatalf("setup guide lacks the apt source: %d", w.Code)
+	}
+
+	cfg = fsConfig(t)
+	cfg.Ecosystems["apt"] = config.Ecosystem{
+		SigningKey: "not a key",
+		Sources:    []config.Source{{Name: "hosted", Type: "storage", Claims: []string{"example-*"}, Store: "main"}},
+	}
+	_, _, err = Build(ctx, cfg, testutil.NewWho(testCap, `{}`), nil, quiet, Hooks{})
+	if err == nil || !strings.Contains(err.Error(), "ecosystems.apt.signing_key") {
+		t.Fatalf("bad signing key: err = %v", err)
+	}
+}
+
+func TestBuildAPTBadKeyring(t *testing.T) {
+	priv, _ := testutil.PGPKey(t, "apt")
+	for name, path := range map[string]string{"missing": filepath.Join(t.TempDir(), "none"), "garbage": func() string {
+		p := filepath.Join(t.TempDir(), "k")
+		if err := os.WriteFile(p, []byte("not a keyring"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}()} {
+		cfg := fsConfig(t)
+		cfg.Ecosystems["apt"] = config.Ecosystem{SigningKey: priv, Sources: []config.Source{
+			{Name: "debian", Type: "registry", URL: "https://deb.debian.org/debian/", FetchHosts: []string{"deb.debian.org"},
+				Keyring: path, Suites: []string{"bookworm"}, Components: []string{"main"}, Architectures: []string{"amd64"}},
+		}}
+		_, _, err := Build(t.Context(), cfg, testutil.NewWho(testCap, `{}`), nil, quiet, Hooks{})
+		if err == nil || !strings.Contains(err.Error(), "ecosystems.apt.sources[debian].keyring") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
 	}
 }

@@ -71,6 +71,7 @@ type Version struct {
 	Requires             []Dependency
 	Files                []File
 	Origin               Origin
+	Suites               []string // apt: the "suite/component"s it is published in; nil elsewhere
 }
 
 // Catalog describes the packages an ecosystem's git and storage sources

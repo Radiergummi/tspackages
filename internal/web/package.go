@@ -85,6 +85,7 @@ type versionData struct {
 	Requires                    []depRow
 	License, Runtime            string
 	Homepage, Repository        link
+	Suites                      []string
 	Readme                      template.HTML // sanitised by internal/readme
 	Notes                       template.HTML // release notes, sanitised by internal/readme
 	Release                     link          // the release the notes are of
@@ -351,7 +352,7 @@ func (w *Web) version(ctx context.Context, rw http.ResponseWriter, r *http.Reque
 	d := versionData{
 		Ecosystem: s.Ecosystem, EcoTitle: s.Title, Client: s.Client, Name: v.Name, Version: v.Version,
 		PackageURL: packageURL(s.Ecosystem, v.Name, ""), Description: v.Description,
-		Requires: w.deps(c, s, v.Requires), License: v.License, Runtime: v.Runtime,
+		Requires: w.deps(c, s, v.Requires), License: v.License, Runtime: v.Runtime, Suites: v.Suites,
 		Tag: v.Origin.Tag, Commit: v.Origin.Commit, CommitShort: v.Origin.Commit[:min(len(v.Origin.Commit), 12)], Dir: v.Origin.Dir,
 		Attestation: v.Origin.Attestation,
 	}

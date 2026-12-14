@@ -33,13 +33,14 @@
 {{end}}{{if .Data.Commit}}<dt>Commit</dt><dd><code data-copy="{{.Data.Commit}}">{{.Data.CommitShort}}</code></dd>
 {{end}}</dl>
 </section>
-{{if or .Data.License .Data.Runtime .Data.Homepage.Text .Data.Repository.Text}}<section aria-labelledby="r-details">
+{{if or .Data.License .Data.Runtime .Data.Homepage.Text .Data.Repository.Text .Data.Suites}}<section aria-labelledby="r-details">
 <h2 id="r-details">Details</h2>
 <dl>
 {{if .Data.License}}<dt>License</dt><dd>{{.Data.License}}</dd>
 {{end}}{{if .Data.Runtime}}<dt>Requires</dt><dd>{{.Data.Runtime}}</dd>
 {{end}}{{if .Data.Homepage.Text}}<dt>Homepage</dt><dd>{{template "link" .Data.Homepage}}</dd>
 {{end}}{{if .Data.Repository.Text}}<dt>Repository</dt><dd>{{template "link" .Data.Repository}}</dd>
+{{end}}{{if .Data.Suites}}<dt>Suites</dt><dd>{{range $i, $s := .Data.Suites}}{{if $i}}<br>{{end}}{{$s}}{{end}}</dd>
 {{end}}</dl>
 </section>
 {{end}}</aside>
