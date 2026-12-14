@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix excessive
+  CPU and memory use in `net/http`, HTTP/2, `encoding/json` and
+  `mime/multipart`, and HTTP/2 connections to an HTTPS proxy being reused
+  for the wrong target (GO-2026-7037, GO-2026-7038, GO-2026-7039,
+  GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

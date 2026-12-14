@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	maxGo      = "go1.27.4" // the go line of tspackages' go.mod
+	maxGo      = "go1.27.5" // the go line of tspackages' go.mod
 	MaxGoMod   = 16 << 20   // codehost.MaxGoMod
 	MaxLICENSE = 16 << 20   // codehost.MaxLICENSE
 )
