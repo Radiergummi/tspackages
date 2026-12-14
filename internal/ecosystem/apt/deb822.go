@@ -136,7 +136,12 @@ func ParseStanza(b []byte, maxField int) (Stanza, error) {
 	}
 	s := make(Stanza, len(spans))
 	for i, sp := range spans {
-		s[i] = Field{sp.name, src[sp.start:sp.end]}
+		v := src[sp.start:sp.end]
+		if !strings.Contains(v, "\n") {
+			// dpkg strips trailing blanks from a one-line value.
+			v = strings.TrimRight(v, " \t")
+		}
+		s[i] = Field{sp.name, v}
 		if err := checkField(s[i], maxField); err != nil {
 			return nil, err
 		}

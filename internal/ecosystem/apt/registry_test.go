@@ -781,3 +781,75 @@ func TestRegistryPreviousLookupFailureIsAMiss(t *testing.T) {
 		t.Errorf("no warning:\n%s", logs.String())
 	}
 }
+
+// A changed upstream Release with the same Date is newer to clients that
+// ask If-Modified-Since: Last-Modified follows when tspackages accepted it.
+func TestRegistryModifiedFollowsAcceptance(t *testing.T) {
+	e := newRegEnv(t)
+	date := e.clock.Add(-time.Hour).Truncate(time.Second)
+	e.publish(t, pubOpts{date: date})
+	ctx := context.Background()
+	first, err := e.src.Release(ctx, anyAcc, regSuite, "InRelease")
+	body(t)(first, err)
+	dist, err := e.src.Dist(ctx, anyAcc, regSuite, pkgsGz)
+	body(t)(dist, err)
+	if first.Modified.Truncate(time.Second).Before(date) || !dist.Modified.Equal(first.Modified) {
+		t.Fatalf("Modified = %v (dist %v), Date %v", first.Modified, dist.Modified, date)
+	}
+
+	// After a restart, the same Release keeps its Last-Modified.
+	e.clock = e.clock.Add(10 * time.Second)
+	e.src = e.newSource()
+	again, err := e.src.Release(ctx, anyAcc, regSuite, "InRelease")
+	body(t)(again, err)
+	if !again.Modified.Equal(first.Modified) {
+		t.Errorf("after a restart Modified = %v, want %v", again.Modified, first.Modified)
+	}
+
+	e.debs["pool/main/n/new/new_1.0_amd64.deb"] = []byte("new")
+	e.publish(t, pubOpts{date: date})
+	e.clock = e.clock.Add(2 * time.Hour)
+	changed, err := e.src.Release(ctx, anyAcc, regSuite, "InRelease")
+	if b := body(t)(changed, err); bytes.Equal(b, body(t)(e.src.Release(ctx, anyAcc, regSuite, "Release"))) {
+		t.Fatal("test setup: InRelease and Release are the same")
+	}
+	if changed.ETag == first.ETag {
+		t.Fatal("test setup: the Release did not change")
+	}
+	if !changed.Modified.Truncate(time.Second).After(first.Modified.Truncate(time.Second)) {
+		t.Errorf("changed Release Modified = %v, not after %v", changed.Modified, first.Modified)
+	}
+	dist, err = e.src.Dist(ctx, anyAcc, regSuite, pkgsGz)
+	body(t)(dist, err)
+	if !dist.Modified.Equal(changed.Modified) {
+		t.Errorf("dist Modified = %v, want %v", dist.Modified, changed.Modified)
+	}
+}
+
+// Debian lists the uncompressed Packages, but its mirrors hold only the
+// compressed ones: a missing uncompressed index is a miss, so apt tries
+// another compression. A missing compressed index is still a fault.
+func TestRegistryUncompressedIndexMissing(t *testing.T) {
+	e := newRegEnv(t)
+	e.publish(t, pubOpts{noByHash: true})
+	e.up.del("dists/" + regSuite + "/" + pkgsPath)
+	ctx := context.Background()
+	if _, err := e.src.Dist(ctx, anyAcc, regSuite, pkgsPath); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("missing uncompressed index: %v, want ErrNotFound", err)
+	}
+	body(t)(e.src.Dist(ctx, anyAcc, regSuite, pkgsGz))
+
+	e = newRegEnv(t)
+	e.publish(t, pubOpts{})
+	plain := e.packages()
+	sum := hexSHA256(plain)
+	e.up.del(path.Join("dists", regSuite, path.Dir(pkgsPath), "by-hash/SHA256", sum))
+	if _, err := e.src.ByHash(ctx, anyAcc, regSuite, path.Dir(pkgsPath)+"/by-hash/SHA256/"+sum, sum); !errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("missing uncompressed index by hash: %v, want ErrNotFound", err)
+	}
+	gzSum := hexSHA256(testutil.Gzip(t, plain))
+	e.up.del(path.Join("dists", regSuite, path.Dir(pkgsGz), "by-hash/SHA256", gzSum))
+	if _, err := e.src.ByHash(ctx, anyAcc, regSuite, path.Dir(pkgsGz)+"/by-hash/SHA256/"+gzSum, gzSum); err == nil || errors.Is(err, resolve.ErrNotFound) {
+		t.Errorf("missing compressed index by hash: %v, want a fault", err)
+	}
+}

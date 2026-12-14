@@ -429,6 +429,27 @@ func TestPutRefusedBeforeBody(t *testing.T) {
 	}
 }
 
+// An upload whose file name isn't <name>_<version>_<arch>.deb says so.
+func TestPutBadFileName(t *testing.T) {
+	for _, c := range []struct{ path, want string }{
+		{"/apt/hosted/bookworm/main/acme-tool.deb", `"acme-tool.deb" is not <name>_<version>_<arch>.deb`},
+		{"/apt/hosted/bookworm/main/acme_1.0_x86%2F64.deb", "not found"},
+		{"/apt/hosted/bookworm/main/acme_1.0_x86_64.deb", `"acme_1.0_x86_64.deb" is not <name>_<version>_<arch>.deb`},
+		{"/apt/hosted/bookworm/main/acme_1@0_amd64.deb", `invalid version in "acme_1@0_amd64.deb"`},
+	} {
+		src := hosted()
+		h := server(t, []Source{src}, writeAcm)
+		w := do(h, "PUT", c.path, failBody{t})
+		want := 400
+		if c.want == "not found" {
+			want = 404
+		}
+		if w.Code != want || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("PUT %s: %d %q, want %d %q", c.path, w.Code, w.Body, want, c.want)
+		}
+	}
+}
+
 func TestPutRegistrySourceNotAllowed(t *testing.T) {
 	h := server(t, []Source{&registryFake{hosted()}}, writeAcm)
 	w := do(h, "PUT", "/apt/deb/bookworm/main/acme_1.0-1_amd64.deb", failBody{t})

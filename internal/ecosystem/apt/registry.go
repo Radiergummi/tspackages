@@ -140,6 +140,8 @@ type releaseObj struct {
 	Previous       []FileHash `json:"previous,omitempty"`
 	PreviousSHA256 string     `json:"previous_sha256,omitempty"`
 	PreviousByHash bool       `json:"previous_by_hash,omitempty"`
+	// Accepted is when tspackages first accepted these bytes, in seconds.
+	Accepted time.Time `json:"accepted"`
 }
 
 // relState is a suite's verified Release, ready to answer requests. It is
@@ -155,6 +157,16 @@ type relState struct {
 	// prev is the Release this one replaced, as far as its pool lookup
 	// needs it; nil when unknown.
 	prev *relState
+}
+
+// modified is the Last-Modified of st's Release and the files it lists:
+// when tspackages accepted it, so a changed Release with the same Date is
+// still newer to a client that asks If-Modified-Since.
+func (st *relState) modified() time.Time {
+	if st.obj.Accepted.After(st.doc.Date) {
+		return st.obj.Accepted
+	}
+	return st.doc.Date
 }
 
 // newState verifies obj and parses its Release.
@@ -225,7 +237,7 @@ func (s *RegistrySource) Release(ctx context.Context, _ ReadAccess, suite, which
 	if len(b) == 0 {
 		return Blob{}, fmt.Errorf("%w: %s/%s", resolve.ErrNotFound, suite, which)
 	}
-	return Blob{Body: io.NopCloser(bytes.NewReader(b)), Size: int64(len(b)), ETag: etagOf(b), Modified: st.doc.Date}, nil
+	return Blob{Body: io.NopCloser(bytes.NewReader(b)), Size: int64(len(b)), ETag: etagOf(b), Modified: st.modified()}, nil
 }
 
 // Dist serves a file the verified Release lists below dists/<suite>/.
@@ -242,11 +254,11 @@ func (s *RegistrySource) Dist(ctx context.Context, _ ReadAccess, suite, rel stri
 	if !ok {
 		return Blob{}, miss
 	}
-	body, size, _, err := s.openListed(ctx, suite, st, fh)
+	body, size, _, err := s.openListed(ctx, suite, st, fh, optionalIndex(st, fh.Path))
 	if err != nil {
 		return Blob{}, err
 	}
-	return Blob{Body: body, Size: size, ETag: `"` + fh.SHA256 + `"`, Modified: st.doc.Date}, nil
+	return Blob{Body: body, Size: size, ETag: `"` + fh.SHA256 + `"`, Modified: st.modified()}, nil
 }
 
 // ByHash serves <dir>/by-hash/SHA256/<sum> when the current or the previous
@@ -272,7 +284,7 @@ func (s *RegistrySource) ByHash(ctx context.Context, _ ReadAccess, suite, rel, s
 	if cur, inCur := st.files[fh.Path]; (!inCur || cur.SHA256 != sum) && st.prev != nil {
 		listing = st.prev
 	}
-	body, size, _, err := s.openListed(ctx, suite, listing, fh)
+	body, size, _, err := s.openListed(ctx, suite, listing, fh, optionalIndex(listing, fh.Path))
 	if err != nil {
 		return Blob{}, err
 	}
@@ -425,9 +437,9 @@ func (s *RegistrySource) findPool(ctx context.Context, rel string) (lookupEntry,
 }
 
 // openListed opens the dists file fh of suite through the relay: by hash
-// when the Release says Acquire-By-Hash, else by its path. hit reports a
-// cache hit.
-func (s *RegistrySource) openListed(ctx context.Context, suite string, st *relState, fh FileHash) (io.ReadCloser, int64, bool, error) {
+// when the Release says Acquire-By-Hash, else by its path. optional makes an
+// upstream 404 a miss rather than a fault. hit reports a cache hit.
+func (s *RegistrySource) openListed(ctx context.Context, suite string, st *relState, fh FileHash, optional bool) (io.ReadCloser, int64, bool, error) {
 	rel := fh.Path
 	if st.doc.ByHash {
 		rel = "by-hash/SHA256/" + fh.SHA256
@@ -438,7 +450,7 @@ func (s *RegistrySource) openListed(ctx context.Context, suite string, st *relSt
 	rawURL := s.cfg.URL + "dists/" + url.PathEscape(suite) + "/" + escapePath(rel)
 	fetch := func(ctx context.Context) (io.ReadCloser, int64, error) {
 		body, size, err := s.get(ctx, rawURL, max(fh.Size, 1))
-		if errors.Is(err, resolve.ErrNotFound) {
+		if errors.Is(err, resolve.ErrNotFound) && !optional {
 			// The verified Release lists it: a source fault, not a miss.
 			return nil, 0, fmt.Errorf("upstream dists file missing although its Release lists it: %v", err) //nolint:errorlint // a 404 here is a fault, not a miss
 		}
@@ -455,6 +467,22 @@ func (s *RegistrySource) openListed(ctx context.Context, suite string, st *relSt
 		size = fh.Size
 	}
 	return body, size, hit, nil
+}
+
+// optionalIndex reports whether the upstream may lack the file at p although
+// st's Release lists it: an uncompressed file the Release also lists
+// compressed. Debian lists Packages, but its mirrors hold only Packages.xz
+// and Packages.gz; a miss lets apt try another compression.
+func optionalIndex(st *relState, p string) bool {
+	if path.Ext(p) != "" {
+		return false
+	}
+	for _, ext := range []string{".xz", ".gz", ".bz2", ".lzma", ".zst"} {
+		if slices.ContainsFunc(st.doc.SHA256, func(h FileHash) bool { return h.Path == p+ext }) {
+			return true
+		}
+	}
+	return false
 }
 
 // escapePath escapes every segment of p, so no byte of it leaves the path.
@@ -560,6 +588,10 @@ func (s *RegistrySource) fetchRelease(ctx context.Context, suite string, old *re
 		if obj.ReleaseGPG, err = s.fetchAll(ctx, base+"Release.gpg", maxDetachedSig); err != nil {
 			return nil, fmt.Errorf("upstream Release.gpg of %s: %v", suite, err) //nolint:errorlint // a missing signature is a fault, not a miss
 		}
+	}
+	obj.Accepted = s.now().UTC().Truncate(time.Second)
+	if old != nil && !obj.Accepted.After(old.obj.Accepted) {
+		obj.Accepted = old.obj.Accepted.Add(time.Second)
 	}
 	st, err := s.newState(obj, s.now())
 	if err != nil {

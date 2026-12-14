@@ -515,6 +515,7 @@ Uploads are spooled to disk before inspection. The caps:
 | deb822 | control files, upstream `Release` and `Packages` | stanza 1MiB, field 256KiB, `Release` 4MiB |
 | OpenPGP | upstream `Release`, `InRelease`, `Release.gpg` | `Release` and `InRelease` 4MiB, `Release.gpg` 64KiB, at most 32 signature packets |
 | Other files | uploads, upstream | `max_upload_bytes`, `max_artifact_bytes` |
+| Suite index | `storage` suites | 64MiB; an upload that would exceed it is `409` before anything is written |
 ## Web interface
 
 - The pages are for callers with at least one capability rule; anyone else

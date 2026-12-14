@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -484,4 +485,57 @@ func TestUploadRecordsSurviveRetry(t *testing.T) {
 	if got := auditActions(t, e.rec); !slices.Equal(got, []string{"suite-add", "suite-add", "upload"}) {
 		t.Errorf("audit actions = %v", got)
 	}
+}
+
+func TestUploadRefusedWhenIndexFull(t *testing.T) {
+	e := newStEnv(t, fsDriver(t))
+	if _, _, err := e.upload("bookworm", "main", "acme-a", "1.0", strings.Repeat("a", 400)); err != nil {
+		t.Fatal(err)
+	}
+	e.src.indexLimit = int64(len(e.indexJSON(t, "bookworm"))) + 200
+	_, _, err := e.upload("bookworm", "main", "acme-b", "1.0", strings.Repeat("b", 400))
+	re, ok := errors.AsType[*RequestError](err)
+	if !ok || re.Status != http.StatusConflict {
+		t.Fatalf("upload past the limit: %v, want a 409 RequestError", err)
+	}
+	if _, err := e.d.Stat(context.Background(), poolPrefix("hosted", Deb{"acme-b", "1.0", "all"})+"~claim"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("refused upload left a claim: %v", err)
+	}
+	// The suite still works, and a retry of a listed file still succeeds.
+	if got := names(e.members(t, "bookworm")); !slices.Equal(got, []string{"main/acme-a"}) {
+		t.Errorf("suite lists %v", got)
+	}
+	if _, _, err := e.upload("bookworm", "main", "acme-a", "1.0", strings.Repeat("a", 400)); err != nil {
+		t.Errorf("retry of a listed file: %v", err)
+	}
+	// Another suite has its own room.
+	if _, _, err := e.upload("trixie", "main", "acme-b", "1.0", strings.Repeat("b", 400)); err != nil {
+		t.Errorf("upload to another suite: %v", err)
+	}
+}
+
+// An index that concurrent uploads pushed a little past the limit is still read.
+func TestIndexReadPastLimit(t *testing.T) {
+	e := newStEnv(t, fsDriver(t))
+	if _, _, err := e.upload("bookworm", "main", "acme-a", "1.0", strings.Repeat("a", 400)); err != nil {
+		t.Fatal(err)
+	}
+	e.src.indexLimit = int64(len(e.indexJSON(t, "bookworm"))) - 10
+	if got := names(e.members(t, "bookworm")); !slices.Equal(got, []string{"main/acme-a"}) {
+		t.Errorf("suite lists %v", got)
+	}
+}
+
+func (e *stEnv) indexJSON(t *testing.T, suite string) []byte {
+	t.Helper()
+	rc, _, err := e.d.Get(context.Background(), suitePrefix("hosted", suite)+"index.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

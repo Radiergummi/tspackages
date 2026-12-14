@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -28,6 +29,8 @@ const (
 	// updateRetries bounds If-Match retries of an index write.
 	updateRetries = 8
 
+	// maxIndexBytes bounds a suite's index: an upload that would make it
+	// larger is refused.
 	maxIndexBytes   = 64 << 20
 	maxSidecarBytes = 1 << 20
 )
@@ -57,6 +60,8 @@ type StorageSource struct {
 	signer *Signer
 	log    *slog.Logger
 	now    func() time.Time // replaced in tests
+	// indexLimit is maxIndexBytes, smaller in tests.
+	indexLimit int64
 
 	rendered *lru.Cache[*rendering]
 	// renderLocks serialize the renderings of a viewer (each viewer maps to
@@ -76,7 +81,7 @@ func NewStorageSource(name string, claims []string, d storage.Driver, cache *sto
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &StorageSource{name: name, claims: claims, d: d, cache: cache, rec: rec, signer: signer, log: log, now: time.Now,
+	s := &StorageSource{name: name, claims: claims, d: d, cache: cache, rec: rec, signer: signer, log: log, now: time.Now, indexLimit: maxIndexBytes,
 		rendered: lru.New(maxRenderedBytes, (*rendering).size)}
 	for i := range s.renderLocks {
 		s.renderLocks[i] = make(chan struct{}, 1)
@@ -187,6 +192,10 @@ func (s *StorageSource) Upload(ctx context.Context, c identity.Caller, suite, co
 		return false, err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
+	if err := s.checkRoom(ctx, suite, indexMember{Component: component, Name: d.Name, Version: d.Version, Arch: d.Arch,
+		Fields: pairs(ctl.Fields), Size: n, SHA256: sum, Uploaded: time.Now().UTC()}); err != nil {
+		return false, err
+	}
 	wctx := context.WithoutCancel(ctx)
 	pk := poolPrefix(s.name, d)
 
@@ -259,6 +268,29 @@ func (s *StorageSource) Upload(ctx context.Context, c identity.Caller, suite, co
 		return false, err
 	}
 	return created, nil
+}
+
+// checkRoom refuses im, before anything of it is written, when suite's index
+// would grow past indexLimit with it. A file the index lists already passes,
+// so a retry still completes. Uploads that pass at the same time may take
+// the index a little past the limit; readIndex allows for that.
+func (s *StorageSource) checkRoom(ctx context.Context, suite string, im indexMember) error {
+	idx, _, _, err := s.readIndex(ctx, suite)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(idx, func(m indexMember) bool { return m.id() == im.id() }) {
+		return nil
+	}
+	b, err := json.Marshal(indexDoc{Members: append(idx, im)})
+	if err != nil {
+		return err
+	}
+	if int64(len(b)) > s.indexLimit {
+		return &RequestError{Status: http.StatusConflict,
+			Detail: fmt.Sprintf("suite %s is full: its index would exceed %d bytes", suite, s.indexLimit)}
+	}
+	return nil
 }
 
 // putIfMissing writes the object at key from open() unless it exists; fresh
@@ -349,7 +381,9 @@ func (s *StorageSource) get(ctx context.Context, key string, limit int64) ([]byt
 // corrupt index is rebuilt from the member objects; rebuilt is then true and
 // etag is the corrupt document's ETag, or "" when there is none.
 func (s *StorageSource) readIndex(ctx context.Context, suite string) (idx []indexMember, etag string, rebuilt bool, err error) {
-	b, info, err := s.get(ctx, suitePrefix(s.name, suite)+"index.json", maxIndexBytes)
+	// A quarter more than the limit: concurrent uploads that passed
+	// checkRoom together may overshoot it.
+	b, info, err := s.get(ctx, suitePrefix(s.name, suite)+"index.json", s.indexLimit+s.indexLimit/4)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return nil, "", false, err
 	}

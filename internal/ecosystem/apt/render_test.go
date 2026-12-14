@@ -20,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/radiergummi/tspackages/internal/metrics"
 	"github.com/radiergummi/tspackages/internal/resolve"
 	"github.com/radiergummi/tspackages/internal/storage"
@@ -509,6 +510,35 @@ func TestSignatureBoundToKey(t *testing.T) {
 	e.entity = newEntity(t, "rotated", nil)
 	e.src = NewStorageSource("hosted", []string{"acme*"}, e.d, cache, e.src.rec, signer(t, e.entity), e.src.log)
 	e.release(t, acc, "bookworm") // verifies with the new key
+	if got := signatures(t) - before; got != 2 {
+		t.Errorf("signed %v times, want 2", got)
+	}
+}
+
+// A new signing subkey under the same primary key is never answered with
+// the old subkey's signatures.
+func TestSignatureBoundToSubkey(t *testing.T) {
+	e := newStEnv(t, fsDriver(t))
+	hourAgo := time.Now().Add(-time.Hour)
+	e.entity = newEntity(t, "repo", &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: func() time.Time { return hourAgo }})
+	e.src.signer = signer(t, e.entity)
+	e.uploadArch("bookworm", "acme-a", "amd64")
+	acc := accFor("*")
+	before := signatures(t)
+	e.release(t, acc, "bookworm")
+	if err := e.entity.AddSigningSubkey(&packet.Config{Algorithm: packet.PubKeyAlgoEdDSA}); err != nil {
+		t.Fatal(err)
+	}
+	rotated := signer(t, e.entity)
+	if rotated.keyID == e.src.signer.keyID || rotated.Fingerprint() != e.src.signer.Fingerprint() {
+		t.Fatal("test setup: the subkey did not rotate under the same primary key")
+	}
+	cache, err := storage.NewCache(context.Background(), e.cacheD, 1<<30, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.src = NewStorageSource("hosted", []string{"acme*"}, e.d, cache, e.src.rec, rotated, e.src.log)
+	e.release(t, acc, "bookworm")
 	if got := signatures(t) - before; got != 2 {
 		t.Errorf("signed %v times, want 2", got)
 	}

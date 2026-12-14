@@ -209,7 +209,7 @@ func pickIndex(st *relState, comp, arch string) (FileHash, bool) {
 // before it is decompressed: a download is read to its end (and so
 // cached) first, then read back.
 func (s *RegistrySource) scanIndex(ctx context.Context, suite string, st *relState, fh FileHash, add func(lookupEntry, bool)) error {
-	body, _, hit, err := s.openListed(ctx, suite, st, fh)
+	body, _, hit, err := s.openListed(ctx, suite, st, fh, false)
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func (s *RegistrySource) scanIndex(ctx context.Context, suite string, st *relSta
 		if err != nil {
 			return err
 		}
-		if body, _, _, err = s.openListed(ctx, suite, st, fh); err != nil {
+		if body, _, _, err = s.openListed(ctx, suite, st, fh, false); err != nil {
 			return err
 		}
 	}

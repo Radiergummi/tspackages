@@ -244,7 +244,7 @@ func (s *StorageSource) current(ctx context.Context, acc ReadAccess, suite strin
 			visible = append(visible, m)
 		}
 	}
-	id := renderingID(suite, etag, visible, s.signer.Fingerprint())
+	id := renderingID(suite, etag, visible, s.signer.keyName())
 	viewer := hexSHA256([]byte(acc.Viewer + "\n" + suite))
 	// One rendering at a time per viewer, so its Dates rise in the order
 	// they are served: a request waits for the viewer's rendering in
@@ -292,14 +292,14 @@ func memberID(m member) string {
 	return indexMember{Component: m.Component, Name: m.Deb.Name, Version: m.Deb.Version, Arch: m.Deb.Arch}.id()
 }
 
-func renderingID(suite, etag string, visible []member, fingerprint string) string {
+func renderingID(suite, etag string, visible []member, key string) string {
 	ids := make([]string, len(visible))
 	for i, m := range visible {
 		ids[i] = memberID(m)
 	}
 	slices.Sort(ids)
 	h := sha256.New()
-	h.Write([]byte(suite + "\n" + etag + "\n" + fingerprint + "\n" + strings.Join(ids, "\n")))
+	h.Write([]byte(suite + "\n" + etag + "\n" + key + "\n" + strings.Join(ids, "\n")))
 	return hex.EncodeToString(h.Sum(nil))
 }
 

@@ -165,6 +165,12 @@ func (s *Signer) Fingerprint() string {
 	return strings.ToUpper(hex.EncodeToString(s.entity.PrimaryKey.Fingerprint))
 }
 
+// keyName names the key that signs: the primary key's fingerprint and the
+// signing (sub)key's ID, so a rotated subkey changes it.
+func (s *Signer) keyName() string {
+	return fmt.Sprintf("%s/%016X", s.Fingerprint(), s.keyID)
+}
+
 // Caps on upstream signature verification. Every signature packet whose
 // issuer names a keyring key costs a hash of the whole signed text, and
 // issuer key IDs are public, so the packets examined are capped (real

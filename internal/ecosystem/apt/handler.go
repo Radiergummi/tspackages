@@ -161,7 +161,10 @@ func (h *APT) route(w http.ResponseWriter, r *http.Request, caller identity.Call
 	}
 	put := r.Method == http.MethodPut
 	p, err := ParsePath(strings.TrimPrefix(r.URL.Path, "/apt/"), put)
-	if err != nil {
+	if re, ok := errors.AsType[*RequestError](err); ok {
+		problem(w, re.Status, re.Detail)
+		return
+	} else if err != nil {
 		problem(w, http.StatusNotFound, "")
 		return
 	}

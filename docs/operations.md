@@ -1032,7 +1032,8 @@ package name, and no `Authorization` header or credentials:
   any suite. Suite-scoped write rules aren't there yet.
 - The file name is `<name>_<version>_<arch>.deb`, with the version
   without its epoch. The name, version and architecture must match the
-  package's `control` file, or the upload is `400`.
+  package's `control` file, or the upload is `400`. A file name that
+  isn't of that form is `400` too.
 - The same bytes again are `201` and add the file to that suite too, so a
   package can be published to several suites. Other bytes for the same
   name, version and architecture are `409`, whatever the suite. Files are
@@ -1040,13 +1041,18 @@ package name, and no `Authorization` header or credentials:
   and `2.0` are one file.
 - `Expect: 100-continue` uploads send no body when the write rule is
   missing.
+- A suite's index holds every file's control fields and is capped at
+  64MiB. An upload that would take it past that is `409` and stores
+  nothing; publish to a new suite then.
 - Every version stays listed; apt installs the highest version its pins
   allow. Deleting answers `405` (see [Removing a bad
   publish](#removing-a-bad-publish)).
 
 Readers see only the packages their `apt:` read rules match. Indexes of
-a suite are generated and signed per caller, so a caller with no matching
-rule gets valid, empty indexes for an existing suite.
+a suite are generated and signed per caller, and the `Release` names only
+the components that hold a package the caller may read. A caller with no
+matching rule gets a valid, signed `Release` without components, and apt
+warns that the components in its `sources.list` entry are missing.
 
 ### Upstream repositories
 

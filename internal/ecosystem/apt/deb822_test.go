@@ -34,6 +34,17 @@ func TestParseStanza(t *testing.T) {
 		t.Fatalf("missing final newline: %v", err)
 	}
 
+	// dpkg strips trailing blanks from a one-line value.
+	s, err = ParseStanza([]byte("Package: a \nVersion: 1\t\nArchitecture: all\n"), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"Package": "a", "Version": "1", "Architecture": "all"} {
+		if v, _ := s.Get(name); v != want {
+			t.Errorf("%s = %q, want %q", name, v, want)
+		}
+	}
+
 	for name, in := range map[string]string{
 		"empty input":         "",
 		"empty line inside":   "Package: a\n\nVersion: 1\n",

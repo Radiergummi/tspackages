@@ -2,6 +2,7 @@ package apt
 
 import (
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 )
@@ -42,7 +43,8 @@ type Path struct {
 
 // ParsePath parses p, the decoded path after "/apt/". put says the request is
 // a PUT: then only an upload path parses, otherwise never an upload. An error
-// means 404.
+// means 404, except a *RequestError: an upload path whose file name doesn't
+// parse.
 func ParsePath(p string, put bool) (Path, error) {
 	segs := strings.Split(p, "/")
 	if len(segs) > maxSegments {
@@ -71,7 +73,7 @@ func ParsePath(p string, put bool) (Path, error) {
 		}
 		d, err := ParseFileName(segs[3])
 		if err != nil {
-			return Path{}, err
+			return Path{}, &RequestError{Status: http.StatusBadRequest, Detail: err.Error()}
 		}
 		out.Kind, out.Suite, out.Component, out.Deb = KindUpload, segs[1], segs[2], d
 		return out, nil
