@@ -245,17 +245,17 @@ func TestFindModuleWrongModule(t *testing.T) {
 
 func TestCheckGoDirective(t *testing.T) {
 	for _, c := range []struct{ gomod, want string }{
-		{"module m\ngo 1.27.4\n", ""},
+		{"module m\ngo 1.27.5\n", ""},
 		{"module m\ngo 1.27\n", ""},
 		{"module m\ngo 1.21.0\n", ""},
 		{"module m\n", ""},
-		{"module m\ngo 1.27.5\n", "go 1.27.5 is newer than go1.27.4; upgrade tspackages"},
-		{"module m\ngo 1.28rc1\n", "go 1.28rc1 is newer than go1.27.4; upgrade tspackages"},
+		{"module m\ngo 1.27.6\n", "go 1.27.6 is newer than go1.27.5; upgrade tspackages"},
+		{"module m\ngo 1.28rc1\n", "go 1.28rc1 is newer than go1.27.5; upgrade tspackages"},
 		{"module m\ngo banana\n", "unparseable go directive banana"},
 		{"module m\ngo 1.21.0rc1\n", "unparseable go directive 1.21.0rc1"}, // ParseLax accepts it, go/version does not
 		{"module m\ngo 1.27 // comment\ngo 1.2\n", "unparseable go.mod: "},
 		{"module m\ngo 1.2.3.4\n", ""},                                                    // ParseLax reads it as 1.2, as the go command does
-		{"module m\ngo 1.99.0-x\n", "go 1.99 is newer than go1.27.4; upgrade tspackages"}, // likewise 1.99
+		{"module m\ngo 1.99.0-x\n", "go 1.99 is newer than go1.27.5; upgrade tspackages"}, // likewise 1.99
 		{"module m\n)(\n", "unparseable go.mod: "},
 	} {
 		got := checkGoDirective([]byte(c.gomod))
