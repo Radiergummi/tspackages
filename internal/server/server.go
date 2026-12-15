@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/radiergummi/tspackages/internal/archive"
 	"github.com/radiergummi/tspackages/internal/config"
@@ -211,9 +212,19 @@ func Build(ctx context.Context, cfg *config.Config, who identity.Whoiser, dial D
 		<-ctx.Done()
 		wg.Wait()
 		limiter.Close()
+		// Downloads outlive their requests; let their cache writes finish
+		// before work_dir is unlocked, within the shutdown's own bound.
+		dctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		defer cancel()
+		if err := rl.Drain(dctx); err != nil {
+			log.Warn("relay: downloads still running at shutdown; abandoning them", "error", err)
+		}
 	}
 	return handler, start, nil
 }
+
+// drainTimeout bounds the wait for relay downloads at shutdown.
+const drainTimeout = 30 * time.Second
 
 type openedStores struct {
 	cache, state storage.Driver

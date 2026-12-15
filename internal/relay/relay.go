@@ -65,7 +65,11 @@ type Relay struct {
 	inflight map[string]*download
 	finished uint64 // downloads that left inflight after starting to stream
 
-	runs sync.WaitGroup // fetches still running, cache writes included
+	// Fetches still running, cache writes included; guarded by mu. drained
+	// is closed when running drops to zero. Not a sync.WaitGroup: a download
+	// may start while Drain waits.
+	running int
+	drained chan struct{}
 
 	afterMiss    func() // test hook: runs after Open's first cache miss
 	beforeWait   func() // test hook: runs before Open or Evict waits for a download to end
@@ -154,25 +158,39 @@ func New(cache *storage.Cache, tmpDir string, log *slog.Logger) (*Relay, error) 
 //
 // Only a download expecting the same digest (sameDigest) is joined. One
 // found in flight expecting another is waited out instead; if what it cached
-// doesn't match want, the entry is dropped and the artifact fetched again.
+// doesn't match want, the artifact is fetched again without dropping it, and
+// that fetch replaces it only if the upstream's bytes match want.
 // A download that left the in-flight set between the cache miss and that
 // check isn't seen: its entry is a cache hit like any other, and a mismatch
 // fails that read as above.
 func (r *Relay) Open(ctx context.Context, key string, want Digest, fetch Fetch, onCommit func(context.Context, Result) error) (body io.ReadCloser, size int64, hit bool, err error) {
 	var dl *download
 	joined := false
-	// A download that finished between the cache miss and the in-flight
-	// check has committed (or failed) and left the in-flight set: look in the
-	// cache once more before starting a second fetch. Cache misses wait out a
-	// commit in progress, so this window spans the whole cache write.
+	skipCache := false // what is cached doesn't match want: fetch, don't drop it
+	// A download expecting want is joined before the cache is asked: one
+	// still writing to the cache holds the verified bytes already, and a
+	// cache lookup would wait for that write. A download that finished
+	// between the cache miss and the in-flight check has committed (or
+	// failed) and left the in-flight set: look in the cache once more before
+	// starting a second fetch.
 	for retried := false; ; retried = true {
 		r.mu.Lock()
 		gen := r.finished
+		if d, ok := r.inflight[key]; ok && sameDigest(d.want, want) {
+			d.readers++
+			r.mu.Unlock()
+			dl = d
+			break
+		}
 		r.mu.Unlock()
-		if rc, size, err := r.cache.Open(ctx, key); err == nil {
-			return r.verifying(rc, key, want, size), size, true, nil
-		} else if !errors.Is(err, storage.ErrNotFound) {
-			return nil, 0, false, err
+		if !skipCache {
+			rc, size, err := r.cache.Open(ctx, key)
+			if err == nil {
+				return r.verifying(rc, key, want, size), size, true, nil
+			}
+			if !errors.Is(err, storage.ErrNotFound) {
+				return nil, 0, false, err
+			}
 		}
 		if r.afterMiss != nil {
 			r.afterMiss()
@@ -186,13 +204,11 @@ func (r *Relay) Open(ctx context.Context, key string, want Digest, fetch Fetch, 
 				return nil, 0, false, err
 			}
 			dl.mu.Lock()
-			stale := dl.err == nil && check(computed(want, dl.res), dl.res) != nil
+			// What it cached is left alone: a fetch of our own is cached only
+			// if the upstream's bytes match want, so whichever digest the
+			// upstream serves ends up cached.
+			skipCache = dl.err == nil && check(computed(want, dl.res), dl.res) != nil
 			dl.mu.Unlock()
-			if stale {
-				if err := r.cache.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
-					return nil, 0, false, err
-				}
-			}
 			continue
 		}
 		if !joined && r.finished != gen && !retried {
@@ -209,7 +225,10 @@ func (r *Relay) Open(ctx context.Context, key string, want Digest, fetch Fetch, 
 		}
 		r.mu.Unlock()
 		if !joined {
-			r.runs.Go(func() { r.run(runCtx, dl, want, fetch, onCommit) })
+			go func() {
+				defer r.runEnded()
+				r.run(runCtx, dl, want, fetch, onCommit)
+			}()
 		}
 		break
 	}
@@ -233,12 +252,44 @@ func (r *Relay) Open(ctx context.Context, key string, want Digest, fetch Fetch, 
 	return rd, dl.size, false, nil
 }
 
-// Wait blocks until every fetch started so far has ended, its cache write
-// included: readers finish before that write does.
-func (r *Relay) Wait() { r.runs.Wait() }
+// Wait blocks until no fetch is running, cache writes included: readers
+// finish before that write does.
+func (r *Relay) Wait() { _ = r.Drain(context.Background()) }
 
-// newDownload registers a download for key with one reader. r.mu is held.
+// Drain waits until no fetch is running, cache writes included, or ctx ends.
+// A fetch that starts while others still run is waited for too; one that
+// starts after the last ended is not.
+func (r *Relay) Drain(ctx context.Context) error {
+	r.mu.Lock()
+	drained := r.drained
+	r.mu.Unlock()
+	if drained == nil {
+		return nil
+	}
+	select {
+	case <-drained:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// runEnded counts a fetch out; the last one marks the relay idle.
+func (r *Relay) runEnded() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.running--; r.running == 0 {
+		close(r.drained)
+		r.drained = nil
+	}
+}
+
+// newDownload registers a download for key with one reader and counts its
+// fetch as running. r.mu is held.
 func (r *Relay) newDownload(ctx context.Context, key string, want Digest) (context.Context, *download) {
+	if r.running++; r.running == 1 {
+		r.drained = make(chan struct{})
+	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	dl := &download{key: key, want: want, readers: 1, ready: make(chan struct{}), ended: make(chan struct{}), cancel: cancel}
 	dl.cond = sync.NewCond(&dl.mu)
@@ -286,6 +337,9 @@ func (r *Relay) run(ctx context.Context, dl *download, want Digest, fetch Fetch,
 	if err != nil {
 		cancel()
 		dl.openErr = err
+		dl.mu.Lock()
+		dl.done, dl.err = true, err
+		dl.mu.Unlock()
 		r.mu.Lock()
 		r.forget(dl)
 		dl.runEnded = true

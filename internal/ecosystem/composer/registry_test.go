@@ -451,6 +451,54 @@ func TestDistCacheHitRechecksDeclaredShasum(t *testing.T) {
 	}
 }
 
+// TestConcurrentDistsAfterRedeclaration: several requests for a dist whose
+// shasum upstream redeclared, each evicting the old cached copy, all get
+// the new bytes, and the new bytes end up cached.
+func TestConcurrentDistsAfterRedeclaration(t *testing.T) {
+	e := newRegEnv(t)
+	old, fresh := []byte("PK-old"), []byte("PK-new")
+	e.f.set("/p2/acme/pkg.json", distMeta(e.f.srv.URL, sum1(old), "r1"))
+	e.f.set("/dist/pkg.zip", old)
+	a, err := e.src.Dist(context.Background(), "acme/pkg", "1.0.0", "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(a.Body)
+	a.Body.Close()
+	e.rl.Wait()
+	e.f.set("/p2/acme/pkg.json", distMeta(e.f.srv.URL, sum1(fresh), "r1"))
+	e.f.set("/dist/pkg.zip", fresh)
+	e.clock = e.clock.Add(time.Hour)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			a, err := e.src.Dist(context.Background(), "acme/pkg", "1.0.0", "r1")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer a.Body.Close()
+			if got, err := io.ReadAll(a.Body); err != nil || !bytes.Equal(got, fresh) {
+				t.Errorf("got %q, %v", got, err)
+			}
+		})
+	}
+	wg.Wait()
+	e.rl.Wait()
+	before := e.f.count("/dist/pkg.zip")
+	a, err = e.src.Dist(context.Background(), "acme/pkg", "1.0.0", "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(a.Body); !bytes.Equal(got, fresh) {
+		t.Fatalf("afterwards: %q", got)
+	}
+	a.Body.Close()
+	if n := e.f.count("/dist/pkg.zip"); n != before {
+		t.Fatal("the new bytes were not cached")
+	}
+}
+
 func TestDistEmptyShasumSHA1IsObserved(t *testing.T) {
 	e := newRegEnv(t)
 	zip := []byte("PK-observed")

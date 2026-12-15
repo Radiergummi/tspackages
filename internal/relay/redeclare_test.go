@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/radiergummi/tspackages/internal/storage"
 )
@@ -42,7 +43,7 @@ func readAllOf(t *testing.T, r *Relay, want Digest, fetch Fetch) []byte {
 
 // TestJoinerWithOtherDigestGetsItsOwnBytes: a request expecting other bytes
 // than a download still committing doesn't join it; it waits for that run to
-// end, drops what the run cached and fetches its own.
+// end and fetches its own, which replaces what the run cached.
 func TestJoinerWithOtherDigestGetsItsOwnBytes(t *testing.T) {
 	r, cache, release := newHeldRelay(t)
 	old, fresh := []byte("old artifact"), []byte("fresh artifact")
@@ -174,5 +175,104 @@ func TestEvictSHA512(t *testing.T) {
 				t.Fatalf("kept = %v, want %v (err %v)", err == nil, c.kept, err)
 			}
 		})
+	}
+}
+
+// TestStaleWaiterKeepsFreshBytes: a request expecting bytes the upstream no
+// longer serves, waiting out a download of the bytes it does serve, fails
+// without dropping what that download cached.
+func TestStaleWaiterKeepsFreshBytes(t *testing.T) {
+	r, cache, release := newHeldRelay(t)
+	old, fresh := []byte("old artifact"), []byte("fresh artifact")
+	var calls atomic.Int32
+	readAllOf(t, r, digestOf(fresh), bytesFetch(fresh, &calls))
+	r.beforeWait = release
+	rc, _, _, err := r.Open(context.Background(), "k", digestOf(old), bytesFetch(fresh, &calls), nil)
+	if err == nil {
+		_, err = io.ReadAll(rc)
+		rc.Close()
+	}
+	if !errors.Is(err, ErrDigestMismatch) {
+		t.Fatalf("stale request: %v", err)
+	}
+	r.Wait()
+	rc2, _, err := cache.Get(context.Background(), "k")
+	if err != nil {
+		t.Fatalf("fresh bytes dropped: %v", err)
+	}
+	defer rc2.Close()
+	if got, _ := io.ReadAll(rc2); !bytes.Equal(got, fresh) {
+		t.Fatalf("cached %q", got)
+	}
+}
+
+// TestWaiterAfterFailedOpenUsesCache: a request that waited out a download
+// of other bytes whose upstream never answered looks in the cache again.
+func TestWaiterAfterFailedOpenUsesCache(t *testing.T) {
+	r, cache, _ := newRelay(t)
+	want := []byte("cached meanwhile")
+	gate := make(chan struct{})
+	failing := func(context.Context) (io.ReadCloser, int64, error) {
+		<-gate
+		return nil, 0, errors.New("upstream down")
+	}
+	go func() {
+		if _, _, _, err := r.Open(context.Background(), "k", digestOf([]byte("other")), failing, nil); err == nil {
+			t.Error("the failing download opened")
+		}
+	}()
+	waitInflight(t, r, "k")
+	r.afterMiss = func() {
+		r.afterMiss = nil
+		if err := cache.Put(context.Background(), "k", bytes.NewReader(want)); err != nil {
+			t.Error(err)
+		}
+	}
+	r.beforeWait = func() { close(gate) }
+	var calls atomic.Int32
+	rc, _, hit, err := r.Open(context.Background(), "k", digestOf(want), bytesFetch(want, &calls), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if got, err := io.ReadAll(rc); err != nil || !bytes.Equal(got, want) || !hit || calls.Load() != 0 {
+		t.Fatalf("read %q, %v; hit %v, %d fetches", got, err, hit, calls.Load())
+	}
+}
+
+// waitInflight waits until a download of key is in flight.
+func waitInflight(t *testing.T, r *Relay, key string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		r.mu.Lock()
+		_, ok := r.inflight[key]
+		r.mu.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no download in flight")
+		}
+	}
+}
+
+// TestDrain: Drain waits for a cache write in progress, gives up when its
+// context ends, and returns at once when no download runs.
+func TestDrain(t *testing.T) {
+	r, _, release := newHeldRelay(t)
+	if err := r.Drain(context.Background()); err != nil {
+		t.Fatalf("idle: %v", err)
+	}
+	body := []byte("held in its cache write")
+	var calls atomic.Int32
+	readAllOf(t, r, digestOf(body), bytesFetch(body, &calls))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := r.Drain(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("while writing: %v", err)
+	}
+	release()
+	if err := r.Drain(context.Background()); err != nil {
+		t.Fatalf("after the write: %v", err)
 	}
 }

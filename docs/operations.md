@@ -102,7 +102,8 @@ StateDirectory=tspackages
 StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=5s
-# Shutdown waits up to 30 seconds for open requests, then for the git loops.
+# Shutdown waits up to 30 seconds for open requests. Meanwhile the git loops
+# stop, then up to 30 seconds more for downloads still being cached.
 TimeoutStopSec=60s
 NoNewPrivileges=yes
 ProtectSystem=strict

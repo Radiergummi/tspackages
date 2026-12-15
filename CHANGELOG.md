@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A request for an upstream file that misses the cache while the file is
+  being written to it joins that download instead of waiting for the
+  write, which its own cancellation couldn't end.
+- A request expecting bytes other than those of a download it waited for
+  no longer drops what that download cached: it fetches its own, which
+  replaces the cached file only if it matches.
+- Shutdown waits up to 30 seconds for downloads still being written to the
+  cache before releasing `work_dir`.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

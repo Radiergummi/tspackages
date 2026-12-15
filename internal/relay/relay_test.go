@@ -666,6 +666,51 @@ func TestVerifiedReadNotHeldByCacheWrite(t *testing.T) {
 	}
 }
 
+// TestMissDuringCommitJoins: a request that misses the cache while a
+// verified download is being written to it joins that download instead of
+// waiting for the cache write.
+func TestMissDuringCommitJoins(t *testing.T) {
+	fsd, err := storage.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &blockingDriver{Driver: fsd, release: make(chan struct{})}
+	cache, err := storage.NewCache(context.Background(), d, 1<<30, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(cache, filepath.Join(t.TempDir(), "relay"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Wait)
+	defer close(d.release)
+	body := []byte("being written to the cache")
+	var calls atomic.Int32
+	first, _, _, err := r.Open(context.Background(), "k", digestOf(body), bytesFetch(body, &calls), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(first); err != nil {
+		t.Fatal(err)
+	}
+	first.Close()
+	within(t, "a second reader", 2*time.Second, func() {
+		second, _, _, err := r.Open(context.Background(), "k", digestOf(body), bytesFetch(body, &calls), nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer second.Close()
+		if got, err := io.ReadAll(second); err != nil || !bytes.Equal(got, body) {
+			t.Errorf("read %q, %v", got, err)
+		}
+	})
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("upstream fetched %d times", n)
+	}
+}
+
 // TestCacheHitWithholdsLastByte: a cache hit that fails its check doesn't
 // hand out every byte first.
 func TestCacheHitWithholdsLastByte(t *testing.T) {
