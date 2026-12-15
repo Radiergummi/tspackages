@@ -302,6 +302,29 @@ func TestCacheHitSeekable(t *testing.T) {
 	}
 }
 
+// TestVerifiedCacheHitNotSeekable: a cache hit checked against a digest is
+// read whole, so a handler can't serve ranges of it (a Seek would skip the
+// check); without a digest it stays seekable.
+func TestVerifiedCacheHitNotSeekable(t *testing.T) {
+	r, cache, _ := newRelay(t)
+	body := []byte("0123456789")
+	if err := cache.Put(context.Background(), "k", bytes.NewReader(body)); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	rc, _, hit, err := r.Open(context.Background(), "k", digestOf(body), bytesFetch(nil, &calls), nil)
+	if err != nil || !hit {
+		t.Fatalf("hit %v, err %v", hit, err)
+	}
+	defer rc.Close()
+	if _, ok := rc.(io.Seeker); ok {
+		t.Fatal("a verified cache hit is seekable")
+	}
+	if b, err := io.ReadAll(rc); err != nil || !bytes.Equal(b, body) {
+		t.Fatalf("read %q, %v", b, err)
+	}
+}
+
 func TestMemoryBounded(t *testing.T) {
 	r, _, _ := newRelay(t)
 	const size = 256 << 20

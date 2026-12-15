@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- A PyPI `registry` source's cached files are no longer served in ranges.
+  A `Range` request gets the whole file, checked against its hash: a
+  ranged read skipped that check, so several ranges could piece together
+  a cached file that had changed. uv and pip fall back to a full
+  download.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

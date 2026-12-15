@@ -210,6 +210,16 @@ func TestRegistryFileVerifiedAndCached(t *testing.T) {
 	if n := e.idx.count("/files/requests-1.0.tar.gz"); n != 1 {
 		t.Fatalf("file fetched %d times", n)
 	}
+	// A cache hit isn't seekable, so the handler never serves a range of it
+	// unchecked.
+	art, err := e.src.File(context.Background(), "requests", "requests-1.0.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	art.Body.Close()
+	if _, ok := art.Body.(io.Seeker); ok {
+		t.Fatal("a cached registry file is seekable")
+	}
 	if _, err := e.rec.GetProvenance(context.Background(), "pypi", "requests", "1.0", sum256(body)); err != nil {
 		t.Fatalf("provenance: %v", err)
 	}

@@ -137,7 +137,8 @@ tailnet. Read this before you deploy.
   against the upstream-declared hash before they are cached. On a mismatch
   nothing is cached and the client's transfer is broken off, so it never
   looks like a complete file: the last byte is held back until the hash
-  matched, for cached copies too. Packagist declares none for most
+  matched, for cached copies too. A range request for such an artifact gets
+  the whole file, so no part of it is served unchecked. Packagist declares none for most
   GitHub archives, so the first SHA256 seen for a version and reference is
   kept in the provenance records. A later fetch with other bytes is still
   served, but logged at warn and listed on the status page.

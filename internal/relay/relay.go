@@ -528,20 +528,18 @@ func (rd *reader) Close() error {
 	return nil
 }
 
-// verifying wraps a cache hit of size bytes: read in order from the start to
-// the end, its bytes must match want, else the last Read fails and the entry
-// is dropped. The last byte is handed out only after the check passed. A Seek
-// away from the current position turns the check off (ranged requests read
-// only part of the object).
+// verifying wraps a cache hit of size bytes: read from the start to the end,
+// its bytes must match want, else the last Read fails and the entry is
+// dropped. The last byte is handed out only after the check passed. The
+// wrapper is never an io.Seeker, so a handler streams the object whole
+// rather than serving a range it couldn't check. Without want the hit is
+// returned as it is, seekable when the cache's driver is. size is the
+// cache's size of the object, which both drivers always know.
 func (r *Relay) verifying(rc io.ReadCloser, key string, want Digest, size int64) io.ReadCloser {
 	if want == (Digest{}) {
 		return rc
 	}
-	v := &verifier{rc: rc, relay: r, key: key, want: want, size: size, h1: sha1.New(), h256: sha256.New(), h512: sha512For(want), on: true}
-	if _, ok := rc.(io.Seeker); ok {
-		return &seekingVerifier{v}
-	}
-	return v
+	return &verifier{rc: rc, relay: r, key: key, want: want, size: size, h1: sha1.New(), h256: sha256.New(), h512: sha512For(want)}
 }
 
 type verifier struct {
@@ -552,13 +550,9 @@ type verifier struct {
 	size           int64
 	h1, h256, h512 hash.Hash
 	n              int64
-	on             bool
 }
 
 func (v *verifier) Read(p []byte) (int, error) {
-	if !v.on {
-		return v.rc.Read(p)
-	}
 	// Read the last byte on its own, so it can be held back until checked.
 	if v.n < v.size-1 {
 		p = p[:min(int64(len(p)), v.size-1-v.n)]
@@ -597,16 +591,3 @@ func (v *verifier) check() error {
 }
 
 func (v *verifier) Close() error { return v.rc.Close() }
-
-type seekingVerifier struct{ *verifier }
-
-func (s *seekingVerifier) Seek(offset int64, whence int) (int64, error) {
-	abs, err := s.rc.(io.Seeker).Seek(offset, whence)
-	if err == nil && abs != s.n {
-		s.on = false
-	}
-	if err == nil && abs == 0 && s.n == 0 {
-		s.on = true // http.ServeContent seeks to the end and back before reading
-	}
-	return abs, err
-}
