@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The builder runs on the build platform and cross-compiles, so a multi-arch
 # build doesn't emulate the compiler.
-FROM --platform=$BUILDPLATFORM golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     -o /out/tspackages ./cmd/tspackages
 
 # Not distroless: git sources need the git and ssh binaries.
-FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
+FROM debian:stable-slim@sha256:09afc6087a444deec19abd798c3329eb75ced50e45e37455e4fe638ef4bc84db
 LABEL org.opencontainers.image.source="https://github.com/Radiergummi/tspackages" \
       org.opencontainers.image.description="A package registry that exists only on your tailnet" \
       org.opencontainers.image.licenses="Apache-2.0"
